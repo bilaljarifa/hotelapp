@@ -1,0 +1,326 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import App from './App'
+
+beforeEach(() => {
+  // jsdom does not implement native modal opening or closing.
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function () { this.open = true } })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function () { this.open = false } })
+})
+
+afterEach(() => {
+  cleanup()
+  window.history.replaceState({}, '', '/')
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+it('shows a failed connection and can recover when reception retries', async () => {
+  window.history.replaceState({}, '', '/status')
+  const request = vi.fn()
+    .mockRejectedValueOnce(new Error('Connection refused'))
+    .mockResolvedValueOnce(Response.json({ service: 'HotelFlow', status: 'ok' }))
+  vi.stubGlobal('fetch', request)
+  render(<App />)
+  expect(screen.getByRole('status').textContent).toContain('Checking')
+  await screen.findByText(/Unavailable/)
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+  await screen.findByText('Connected to HotelFlow')
+  expect(request).toHaveBeenCalledTimes(2)
+})
+
+it('opens the reception demo, registers a guest and signs out', async () => {
+  const profile = { id: 1, name: 'Lina Amari', email: 'reception@example.test' }
+  document.cookie = 'XSRF-TOKEN=test-token'
+  const noContent = () => new Response(null, { status: 204 })
+  const request = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(noContent())
+    .mockResolvedValueOnce(noContent())
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(Response.json({ today: '2026-05-10', todayArrivals: [], todayDepartures: [], upcoming: [], arrivals: 0, departures: 0, hotel: { name: 'Hôtel Amande', city: 'Marrakech' }, rooms: [
+      { id: 1, number: '101', type: 'Single', status: 'available', rate_centimes: 48000 },
+    ] }))
+    .mockResolvedValueOnce(Response.json({ data: [], current_page: 1, last_page: 1 }))
+    .mockResolvedValueOnce(noContent())
+    .mockResolvedValueOnce(Response.json({ id: 1, name: 'Sam Demo', email: null }, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ data: [{ id: 1, name: 'Sam Demo', email: null }], current_page: 1, last_page: 1 }))
+    .mockResolvedValueOnce(noContent())
+    .mockResolvedValueOnce(noContent())
+  vi.stubGlobal('fetch', request)
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Staff sign-in' })
+  fireEvent.click(screen.getByRole('button', { name: 'Open reception demo' }))
+  await screen.findByText(profile.name)
+  expect(screen.queryByRole('button', { name: 'Team' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Room board' }))
+  await screen.findByText('101')
+  fireEvent.change(screen.getByLabelText('Housekeeping filter'), { target: { value: 'cleaning_needed' } })
+  await screen.findByText('No rooms match this status.')
+  fireEvent.click(screen.getByRole('button', { name: 'Guest book' }))
+  await screen.findByText('Registered guests will appear here.')
+  fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Sam Demo' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save guest' }))
+  await screen.findByText('Sam Demo')
+  expect(request).toHaveBeenCalledWith('/api/v1/session', expect.objectContaining({
+    method: 'POST', headers: expect.objectContaining({ 'X-XSRF-TOKEN': 'test-token' }),
+  }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await screen.findByRole('heading', { name: 'Staff sign-in' })
+})
+
+const desk = {
+  today: '2026-05-10', hotel: { name: 'Atlas', city: 'Rabat' }, upcoming: [],
+  arrivals: 0, departures: 0, todayArrivals: [], todayDepartures: [], rooms: [],
+}
+
+it('checks in an arrival, checks out a departure, cleans the room and records payment', async () => {
+  document.cookie = 'XSRF-TOKEN=test-token'
+  const stay = { id: 12, guest: 'Amal Test', room: '307', arrival: desk.today, departure: '2026-05-11', total_centimes: 45000 }
+  let status = 'confirmed'
+  let roomStatus = 'available'
+  let paid = false
+  const done = () => new Response(null, { status: 204 })
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    switch (url) {
+      case '/api/v1/me': return Response.json({ id: 1, name: 'Reception' })
+      case '/sanctum/csrf-cookie': return done()
+      case '/api/v1/desk': return Response.json({ ...desk, today: status === 'confirmed' ? stay.arrival : stay.departure,
+        rooms: [{ id: 8, number: '307', type: 'Suite', rate_centimes: 45000, status: roomStatus }],
+        todayArrivals: status === 'confirmed' ? [stay] : [], todayDepartures: status === 'checked_in' ? [stay] : [] })
+      case '/api/v1/reservations/12/check-in': status = 'checked_in'; roomStatus = 'occupied'; return done()
+      case '/api/v1/reservations/12/check-out': status = 'checked_out'; roomStatus = 'cleaning_needed'; return done()
+      case '/api/v1/rooms/8/status': roomStatus = JSON.parse(String(init?.body)).status; return done()
+      case '/api/v1/reservations?status=confirmed&page=1': return Response.json({ data: [], last_page: 1 })
+      case '/api/v1/reservations?status=checked_out&page=1': return Response.json({ data: [{ ...stay, status }], last_page: 1 })
+      case '/api/v1/reservations/12/invoice': return Response.json({
+        id: 21, invoice_number: 'HF-21', subtotal_mad: '450.00', tax_mad: '0.00', total_mad: '450.00',
+        payment_status: paid ? 'paid' : 'unpaid', payment_method: paid ? 'card' : null,
+        paid_mad: paid ? '450.00' : '0.00', balance_mad: paid ? '0.00' : '450.00', receipts: [],
+        items: [{ description: 'Room 307', ...stay, quantity: 1, unit_mad: '450.00', amount_mad: '450.00' }],
+      })
+      case '/api/v1/invoices/21/pay': paid = true; return done()
+      default: throw new Error('Unexpected request ' + url)
+    }
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Check in' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Check out' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Room board' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark clean' }))
+  await screen.findByText('available', { selector: '.pill' })
+  fireEvent.click(screen.getByRole('button', { name: 'Reservations' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Past reservations' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Invoice / payment' }))
+  fireEvent.change(await screen.findByLabelText('Payment method'), { target: { value: 'card' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Record full payment' }))
+  await screen.findByText('Payment · paid card')
+  expect(request).toHaveBeenCalledWith('/api/v1/invoices/21/pay', expect.objectContaining({ method: 'PATCH', body: '{"payment_method":"card"}' }))
+  expect(screen.getByRole('link', { name: /Print invoice/ }).getAttribute('href')).toBe('/api/v1/reservations/12/invoice?format=html')
+})
+
+it('posts breakfast and a deposit to an in-house account and finds the cash receipt in daily collections', async () => {
+  document.cookie = 'XSRF-TOKEN=test-token'
+  let charge = false
+  let collected = false
+  const room = { description: 'Room 204', quantity: 1, unit_mad: '500.00', amount_mad: '500.00' }
+  const receipt = { id: 4, kind: 'deposit', payment_method: 'cash', amount_mad: '100.00', posted_at: '2026-05-10 14:00:00' }
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/me')) return Response.json({ id: 1, name: 'Amal' })
+    if (url.endsWith('/desk')) return Response.json(desk)
+    if (url.includes('/reservations?')) return Response.json({ data: url.includes('checked_in') ? [
+      { id: 7, guest: 'Client', room: '204', arrival: desk.today, departure: '2026-05-11', total_centimes: 50000, status: 'checked_in' },
+    ] : [], last_page: 1 })
+    if (url.endsWith('/folio')) {
+      const total = charge ? '620.00' : '500.00'
+      return Response.json({ subtotal_mad: total, total_mad: total, paid_mad: collected ? '100.00' : '0.00',
+        tax_mad: '0.00', balance_mad: collected ? '520.00' : total, deposit_available_mad: collected ? '520.00' : total,
+        receipts: collected ? [receipt] : [], items: charge ? [room, { description: 'Breakfast', quantity: 2, unit_mad: '60.00', amount_mad: '120.00' }] : [room] })
+    }
+    if (url.endsWith('/charges')) {
+      expect(JSON.parse(String(init?.body))).toMatchObject({ description: 'Breakfast', quantity: 2, unit_mad: '60.00', request_id: expect.any(String) })
+      charge = true
+    }
+    if (url.endsWith('/deposits')) {
+      expect(JSON.parse(String(init?.body))).toMatchObject({ payment_method: 'cash', amount_mad: '100.00', request_id: expect.any(String) })
+      collected = true
+    }
+    if (url.includes('/collections?')) return Response.json({ total_mad: '100.00', by_method: { cash: '100.00', card: '0.00', transfer: '0.00' },
+      receipts: { last_page: 1, data: [{ ...receipt, reservation_id: 7, staff: 'Amal', local_time: '15:00' }] } })
+    return new Response(null, { status: 204 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Reservations' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'In-house' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Guest account' }))
+  fireEvent.change(await screen.findByLabelText('Charge description'), { target: { value: 'Breakfast' } })
+  fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } })
+  fireEvent.change(screen.getByLabelText('Unit price (MAD)'), { target: { value: '60.00' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Post charge' }))
+  await screen.findByText('Breakfast')
+  fireEvent.click(screen.getByRole('button', { name: 'Deposit' }))
+  fireEvent.change(screen.getByLabelText('Deposit (MAD)'), { target: { value: '100.00' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Record deposit' }))
+  await screen.findByText('520.00 MAD', { selector: 'strong' })
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Daily collections' }))
+  await screen.findByText('15:00')
+  expect(request).toHaveBeenCalledWith('/api/v1/collections?date=' + desk.today + '&page=1', expect.anything())
+})
+
+it('lets a hotel manager create a receptionist and change the housekeeping assignment', async () => {
+  document.cookie = 'XSRF-TOKEN=test-token'
+  const manager = { id: 3, name: 'Manager Demo', email: 'manager@example.test', role: 'hotel_manager' }
+  const members = [manager]
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/me')) return Response.json(manager)
+    if (url.endsWith('/desk')) return Response.json(desk)
+    if (url.includes('/team?page=')) return Response.json({ data: members, last_page: 1, current_page: 1 })
+    if (url.endsWith('/team') && init?.method === 'POST') {
+      const { name, email, role } = JSON.parse(String(init.body))
+      members.push({ id: 4, name, email, role })
+      return Response.json(members[1], { status: 201 })
+    }
+    if (url.endsWith('/team/4')) members[1].role = JSON.parse(String(init?.body)).role
+    return new Response(null, { status: 204 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Team' }))
+  await screen.findByText('manager@example.test')
+  fireEvent.change(screen.getByLabelText('Staff name'), { target: { value: 'Amal' } })
+  fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'amal@example.test' } })
+  fireEvent.change(screen.getByLabelText('Sign-in password'), { target: { value: 'test-staff-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create staff account' }))
+  await screen.findByText('amal@example.test')
+  fireEvent.change(screen.getByLabelText('Role for Amal'), { target: { value: 'housekeeping' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save role' }))
+  await screen.findByText('Role updated for Amal.')
+  expect(request).toHaveBeenCalledWith('/api/v1/team/4', expect.objectContaining({ method: 'PATCH', body: '{"role":"housekeeping"}' }))
+})
+
+it('finds a facture and updates the invoice register after settlement', async () => {
+  document.cookie = 'XSRF-TOKEN=test-token'
+  let paid = false
+  const request = vi.fn(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 1, name: 'Reception' })
+    if (url.endsWith('/desk')) return Response.json(desk)
+    const status = paid ? 'paid' : 'partial'
+    const amounts = { total_mad: '150.00', paid_mad: paid ? '150.00' : '50.00', balance_mad: paid ? '0.00' : '100.00' }
+    if (url.includes('/invoices?')) {
+      const filter = new URL(url, 'http://localhost').searchParams.get('status')
+      const row = { id: 8, reservation_id: 17, invoice_number: 'HF-1-00000017', guest: 'Sam Atlas', issued_date: desk.today, ...amounts, status }
+      return Response.json({ last_page: 1, data: !filter || filter === status ? [row] : [] })
+    }
+    if (url.endsWith('/reservations/17/invoice')) return Response.json({ id: 8, invoice_number: 'HF-1-00000017', ...amounts,
+      subtotal_mad: '150.00', tax_mad: '0.00', receipts: [], items: [], payment_status: paid ? 'paid' : 'unpaid' })
+    if (url.endsWith('/invoices/8/pay')) paid = true
+    return new Response(null, { status: 204 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Factures' }))
+  fireEvent.change(await screen.findByLabelText('Find an invoice'), { target: { value: 'Sam Atlas' } })
+  fireEvent.change(screen.getByLabelText('Payment status'), { target: { value: 'partial' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Open invoice' }))
+  expect(request).toHaveBeenCalledWith('/api/v1/invoices?page=1&search=Sam+Atlas&status=partial', expect.anything())
+  expect((await screen.findByRole('link', { name: /Print invoice/ })).getAttribute('href')).toContain('/17/invoice?format=html')
+  fireEvent.click(screen.getByRole('button', { name: 'Record full payment' }))
+  await screen.findByText(/Payment · paid/)
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await screen.findByText('No invoices match these filters.')
+  fireEvent.change(screen.getByLabelText('Payment status'), { target: { value: 'paid' } })
+  await screen.findByText('0.00')
+})
+
+it('opens ménage for housekeeping and clears a cleaned room from its queue', async () => {
+  document.cookie = 'XSRF-TOKEN=test-token'
+  let clean = false
+  const request = vi.fn(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 2, name: 'Housekeeper', workspace: 'housekeeping' })
+    if (url.endsWith('/rooms')) return Response.json([{ id: 4, number: '103', type: 'Single', status: clean ? 'available' : 'cleaning_needed', rate_centimes: 50000 }])
+    if (url.endsWith('/4/status')) clean = true
+    return new Response(null, { status: 204 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App/>)
+  await screen.findByText('Room 103')
+  expect(screen.queryByRole('button', { name: 'Factures' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Mark clean' }))
+  await screen.findByText('No rooms are waiting for cleaning.')
+  expect(request).toHaveBeenCalledWith('/api/v1/rooms/4/status', expect.objectContaining({ method: 'PATCH',
+    body: JSON.stringify({ status: 'available', expected_status: 'cleaning_needed' }) }))
+  fireEvent.click(screen.getByRole('button', { name: 'Room board' }))
+  await screen.findByText('available', { selector: '.pill' })
+})
+
+it('shows the blacklist reason and prevents submission for a flagged guest', async () => {
+  const guest = { id: 4, name: 'Sam Atlas', is_blacklisted: true, blacklist_reason: 'Unpaid balance' }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 1, name: 'Reception' })
+    if (url.endsWith('/desk')) return Response.json(desk)
+    if (url.includes('/availability?')) return Response.json([{ id: 2, number: '102', type: 'Suite', rate_centimes: 90000 }])
+    if (url.includes('/guests?')) return Response.json({ data: [guest] })
+    return Response.json({ data: [], last_page: 1 })
+  }))
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'New reservation' }))
+  await screen.findByRole('option', { name: 'Sam Atlas' })
+  fireEvent.change(screen.getByLabelText('Available room'), { target: { value: '2' } })
+  fireEvent.change(screen.getByLabelText('Registered guest'), { target: { value: '4' } })
+  expect(screen.getByRole('alert').textContent).toContain('Unpaid balance')
+  expect((screen.getByRole('button', { name: 'Confirm reservation' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('requires confirmation before moving an arrival into the no-shows register', async () => {
+  document.cookie = 'XSRF-TOKEN=test-token'
+  let status = 'confirmed'
+  const row = { id: 7, guest: 'Ken Atlas', room: '402', arrival: desk.today, departure: '2026-05-12', total_centimes: 90000 }
+  const request = vi.fn(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 1, name: 'Reception' })
+    if (url.endsWith('/desk')) return Response.json(desk)
+    if (url.endsWith('/no-show')) status = 'no_show'
+    if (url.includes('/reservations?')) return Response.json({ data: [{ ...row, status }], last_page: 1 })
+    return new Response(null, { status: 204 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Reservations' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'No-show' }))
+  await screen.findByRole('dialog', { name: 'Mark guest as a no-show?' })
+  expect(status).toBe('confirmed')
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm no-show' }))
+  await screen.findByText('Reservation #7 · no show')
+  expect(screen.getByRole('button', { name: 'No-shows' }).getAttribute('aria-pressed')).toBe('true')
+  expect(request).toHaveBeenCalledWith('/api/v1/reservations/7/no-show', expect.objectContaining({ method: 'POST' }))
+})
+
+it('shows guest spending and adds or removes a booking block in the guest book', async () => {
+  document.cookie = 'XSRF-TOKEN=test-token'
+  let guest = { id: 9, name: 'Eva Atlas', is_blacklisted: false, blacklist_reason: null }
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/me')) return Response.json({ id: 1, name: 'Reception' })
+    if (url.endsWith('/desk')) return Response.json(desk)
+    if (url.includes('/guests?page=')) return Response.json({ data: [guest], last_page: 1 })
+    if (url.includes('/history?')) return Response.json({ total_spent_mad: '400.00', stays: { data: [
+      { id: 5, room: '204', arrival: '2026-01-20', departure: '2026-01-21', payment_status: 'paid', total_mad: '400.00' },
+    ], last_page: 1 } })
+    if (url.endsWith('/blacklist')) guest = { ...guest, ...JSON.parse(String(init?.body)) }
+    return new Response(null, { status: 204 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Guest book' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Guest details' }))
+  await screen.findByText('Total spent · 400.00 MAD')
+  await screen.findByText(/Room 204.*400.00 MAD/)
+  fireEvent.change(screen.getByLabelText('Blacklist reason'), { target: { value: 'Previous balance' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add to blacklist' }))
+  await screen.findByText('Booking blocked · Previous balance')
+  fireEvent.click(screen.getByRole('button', { name: 'Remove from blacklist' }))
+  await screen.findByLabelText('Blacklist reason')
+  expect(guest.is_blacklisted).toBe(false)
+})

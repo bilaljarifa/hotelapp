@@ -1,0 +1,818 @@
+openapi: 3.0.3
+info:
+  title: HotelFlow API
+  version: 0.3.0
+  description: All hotel records are scoped to the authenticated staff assignment. Browser writes use a Sanctum session and a URL-decoded CSRF cookie value in X-XSRF-TOKEN.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Check that the API can serve requests
+      description: Liveness probe. Database connectivity is checked separately during setup.
+      responses:
+        '200':
+          description: Laravel is responding.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [service, status]
+                properties:
+                  service:
+                    type: string
+                    enum: [HotelFlow]
+                  status:
+                    type: string
+                    enum: [ok]
+  /me:
+    get:
+      operationId: getMyProfile
+      summary: Read the signed-in staff member's profile
+      security:
+        - staffSession: []
+      responses:
+        '200':
+          description: Current session user's profile.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, email]
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+                  email: { type: string, format: email }
+                  role: { type: string, enum: [hotel_manager, receptionist, housekeeping], description: Assigned hotel staff role when present. }
+                  workspace: { type: string, enum: [housekeeping], description: Present for housekeeping staff. }
+        '401':
+          description: A signed-in staff session is required.
+  /session:
+    parameters:
+      - in: header
+        name: X-XSRF-TOKEN
+        required: true
+        description: URL-decoded cookie value obtained from GET /sanctum/csrf-cookie on the same origin.
+        schema: { type: string }
+    post:
+      operationId: signIn
+      summary: Open a staff session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '204': { description: Signed in with a regenerated session cookie. }
+        '419': { description: Invalid CSRF token. }
+        '422': { description: Invalid input or credentials. }
+        '429': { description: Too many attempts. }
+    delete:
+      operationId: signOut
+      summary: Invalidate the current staff session
+      security:
+        - staffSession: []
+      responses:
+        '204': { description: Signed out. }
+        '401': { description: No active staff session. }
+        '419': { description: Invalid CSRF token. }
+  /team:
+    get:
+      summary: List staff assigned to the signed-in manager's hotel.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+      responses:
+        '200':
+          description: Staff directory with 20 members per page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current_page: { type: integer }
+                  last_page: { type: integer }
+                  data: { type: array, items: { $ref: '#/components/schemas/StaffMember' } }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '422': { $ref: '#/components/responses/Error422' }
+    post:
+      summary: Create a reception or housekeeping account at the manager's hotel.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, role]
+              properties:
+                name: { type: string, maxLength: 120 }
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, format: password, minLength: 12, maxLength: 72, description: Maximum 72 bytes. }
+                role: { type: string, enum: [receptionist, housekeeping] }
+      responses:
+        '201':
+          description: Created staff account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffMember' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /team/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      summary: Change a reception or housekeeping assignment within the manager's hotel.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [receptionist, housekeeping] }
+      responses:
+        '204': { description: Assignment saved. }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /desk:
+    get:
+      operationId: getReceptionDesk
+      summary: Read the current hotel's room board and nightly rates in MAD centimes
+      security: [{ staffSession: [] }]
+      responses:
+        '200':
+          description: Property room board and daily arrival and departure lists.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Desk' }
+        '401': { description: Staff sign-in required. }
+        '403': { description: Receptionist or hotel manager assignment required. }
+  /guests:
+    get:
+      operationId: listGuests
+      summary: Read ten guests per page in newest-first order for the current hotel
+      security: [{ staffSession: [] }]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 120 } }
+      responses:
+        '200':
+          description: Paginated guest records with blacklist details.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GuestPage' }
+        '401': { description: Staff sign-in required. }
+        '403': { description: Reception access required. }
+    post:
+      operationId: registerGuest
+      summary: Register a guest at the signed-in staff member's hotel
+      security: [{ staffSession: [] }]
+      parameters:
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 120 }
+                email: { type: string, format: email, nullable: true }
+      responses:
+        '201': { description: Registered guest with ID and contact details. }
+        '401': { description: Staff sign-in required. }
+        '403': { description: Reception access required. }
+        '419': { description: Invalid CSRF token. }
+        '422': { description: Invalid guest details. }
+  /availability:
+    get:
+      summary: Find rooms for the arrival-inclusive and departure-exclusive stay.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { name: arrival, in: query, required: true, schema: { type: string, format: date } }
+        - { name: departure, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Hotel-scoped result.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AvailableRoom' } }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /reservations:
+    get:
+      summary: List reservations for the signed-in hotel.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { name: status, in: query, schema: { type: string, enum: [confirmed, checked_in, checked_out, cancelled, no_show] } }
+      responses:
+        '200':
+          description: Hotel-scoped result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReservationPage' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '422': { $ref: '#/components/responses/Error422' }
+    post:
+      summary: Book a room at the current rate. A blacklisted guest produces a 422 guest_id error with the reason.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Booking' }
+      responses:
+        '201':
+          description: Reservation confirmed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booked' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /reservations/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      summary: Cancel a confirmed reservation.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      responses:
+        '204':
+          description: Request completed.
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /reservations/{id}/check-in:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      summary: Check a confirmed guest into a ready room during the booked stay.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      responses:
+        '204':
+          description: Request completed.
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /reservations/{id}/check-out:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      summary: Check out an in-house guest, issue one invoice and send the room to cleaning.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      responses:
+        '204':
+          description: Request completed.
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /reservations/{id}/no-show:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      summary: Release a confirmed reservation from its arrival date while respecting room readiness.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      responses:
+        '204':
+          description: Request completed.
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /rooms:
+    get:
+      summary: Read the room board as reception, management or housekeeping.
+      security: [{ staffSession: [] }]
+      responses:
+        '200':
+          description: Hotel-scoped result.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Room' } }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+  /rooms/{id}/status:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      summary: Update the readiness of an unoccupied room.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoomUpdate' }
+      responses:
+        '204':
+          description: Request completed.
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /guests/{id}/blacklist:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      summary: Set or clear the hotel-specific booking block.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BlacklistUpdate' }
+      responses:
+        '204':
+          description: Request completed.
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /guests/{id}/history:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      summary: Read completed stays and payments received for those stays across all pages.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+      responses:
+        '200':
+          description: Hotel-scoped result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/History' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /collections:
+    get:
+      summary: Daily deposits and invoice payments by receipt date in Africa/Casablanca.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+        - { $ref: '#/components/parameters/Page' }
+      responses:
+        '200':
+          description: Hotel-scoped result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Collections' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /reservations/{id}/folio:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      summary: Read the in-house guest account and estimated stay tax.
+      security: [{ staffSession: [] }]
+      responses:
+        '200':
+          description: Hotel-scoped result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Folio' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /reservations/{id}/folio/charges:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      summary: Post an extra at the supplied pre-tax unit price.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Charge' }
+      responses:
+        '204': { description: Recorded or already recorded with matching request and values. }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /reservations/{id}/folio/deposits:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      summary: Record money collected during a stay up to the remaining pre-tax amount.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Deposit' }
+      responses:
+        '204': { description: Recorded or already recorded with matching request and values. }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /reservations/{id}/invoice:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      summary: View the issued invoice as JSON or printable HTML.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { name: format, in: query, schema: {type: string, enum: [html]}, description: Request HTML for browser printing or PDF export. }
+      responses:
+        '200':
+          description: Hotel-scoped result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+            text/html:
+              schema: { type: string, description: Printable itemized MAD invoice. }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /invoices:
+    get:
+      summary: Search the current hotel's issued invoice register in newest-first order.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { name: search, in: query, schema: { type: string, maxLength: 120 }, description: Literal substring of the invoice number or guest name. }
+        - { name: status, in: query, schema: { type: string, enum: [unpaid, partial, paid, void] } }
+      responses:
+        '200':
+          description: Up to 20 invoices per page with the issue date in Africa/Casablanca and amounts in MAD.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current_page: { type: integer }
+                  last_page: { type: integer }
+                  data: { type: array, items: { $ref: '#/components/schemas/InvoiceRow' } }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /invoices/{id}/pay:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      summary: Settle the outstanding balance or record a specific installment using a unique request ID.
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Payment' }
+      responses:
+        '204':
+          description: Request completed.
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '419': { $ref: '#/components/responses/Error419' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '422': { $ref: '#/components/responses/Error422' }
+components:
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1 } }
+    Csrf: { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+  responses:
+    Error401:
+      description: Staff sign-in required.
+    Error403:
+      description: Role does not permit this operation.
+    Error404:
+      description: Record is outside the hotel or does not exist.
+    Error409:
+      description: The current reservation, invoice or room state conflicts with this operation.
+    Error419:
+      description: Session CSRF token is invalid.
+    Error422:
+      description: Validation failed. The errors object contains messages by field.
+  schemas:
+    Room:
+      type: object
+      required: [id, number, type, status, rate_centimes]
+      properties:
+        id: { type: integer }
+        number: { type: string }
+        type: { type: string }
+        status: { type: string, enum: [available, occupied, cleaning_needed, out_of_service] }
+        rate_centimes: { type: integer }
+    AvailableRoom:
+      type: object
+      required: [id, number, type, rate_centimes]
+      properties:
+        id: { type: integer }
+        number: { type: string }
+        type: { type: string }
+        rate_centimes: { type: integer }
+    Stay:
+      type: object
+      required: [id, guest, room, arrival, departure]
+      properties:
+        id: { type: integer }
+        guest: { type: string }
+        room: { type: string }
+        arrival: { type: string, format: date }
+        departure: { type: string, format: date }
+    Reservation:
+      type: object
+      required: [id, guest, room, arrival, departure, status, total_centimes, checked_in_at, checked_out_at]
+      properties:
+        id: { type: integer }
+        guest: { type: string }
+        room: { type: string }
+        arrival: { type: string, format: date }
+        departure: { type: string, format: date }
+        status: { type: string, enum: [confirmed, checked_in, checked_out, cancelled, no_show] }
+        total_centimes: { type: integer }
+        checked_in_at: { type: string, nullable: true }
+        checked_out_at: { type: string, nullable: true }
+    ReservationPage:
+      type: object
+      required: [current_page, last_page, data]
+      properties:
+        current_page: { type: integer }
+        last_page: { type: integer }
+        data: { type: array, items: { $ref: '#/components/schemas/Reservation' } }
+    Guest:
+      type: object
+      required: [id, name, email, is_blacklisted, blacklist_reason, blacklisted_at]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, nullable: true }
+        is_blacklisted: { type: boolean }
+        blacklist_reason: { type: string, nullable: true }
+        blacklisted_at: { type: string, nullable: true }
+    GuestPage:
+      type: object
+      required: [current_page, last_page, data]
+      properties:
+        current_page: { type: integer }
+        last_page: { type: integer }
+        data: { type: array, items: { $ref: '#/components/schemas/Guest' } }
+    PastStay:
+      type: object
+      required: [id, room, arrival, departure, checked_out_at, total_mad, payment_status]
+      properties:
+        id: { type: integer }
+        room: { type: string }
+        arrival: { type: string, format: date }
+        departure: { type: string, format: date }
+        checked_out_at: { type: string }
+        total_mad: {description: 'Invoice total in MAD.', oneOf: [{type: string}, {type: number}]}
+        payment_status: { type: string, enum: [unpaid, paid, void] }
+    PastStayPage:
+      type: object
+      required: [current_page, last_page, data]
+      properties:
+        current_page: { type: integer }
+        last_page: { type: integer }
+        data: { type: array, items: { $ref: '#/components/schemas/PastStay' } }
+    History:
+      type: object
+      required: [stays, total_spent_mad]
+      properties:
+        stays: { $ref: '#/components/schemas/PastStayPage' }
+        total_spent_mad: { type: string, example: '525.11', description: Amount in MAD to two decimal places. }
+    Charge:
+      type: object
+      required: [request_id, description, quantity, unit_mad]
+      properties:
+        request_id: { type: string, format: uuid }
+        description: { type: string, maxLength: 120 }
+        quantity: { type: integer, minimum: 1, maximum: 999 }
+        unit_mad: { type: string, pattern: '^[0-9]+(\.[0-9]{1,2})?$', example: '60.25', description: Positive MAD amount up to 99999999.99. }
+    Deposit:
+      type: object
+      required: [request_id, payment_method, amount_mad]
+      properties:
+        request_id: { type: string, format: uuid }
+        payment_method: { type: string, enum: [cash, card, transfer] }
+        amount_mad: { type: string, pattern: '^[0-9]+(\.[0-9]{1,2})?$', example: '60.25', description: Positive MAD amount up to 99999999.99. }
+    Receipt:
+      type: object
+      required: [id, kind, amount_mad, payment_method, posted_at]
+      properties:
+        id: { type: integer }
+        kind: { type: string, enum: [deposit, payment] }
+        amount_mad: { type: string, example: '60.25' }
+        payment_method: { type: string, enum: [cash, card, transfer] }
+        posted_at: { type: string, description: UTC posting time. }
+    Folio:
+      type: object
+      required: [items, subtotal_mad, tax_mad, total_mad, paid_mad, balance_mad, deposit_available_mad, receipts]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/InvoiceItem' } }
+        subtotal_mad: { type: string, example: '60.25' }
+        tax_mad: { type: string, example: '60.25' }
+        total_mad: { type: string, example: '60.25' }
+        paid_mad: { type: string, example: '60.25' }
+        balance_mad: { type: string, example: '60.25' }
+        deposit_available_mad: { type: string, example: '60.25' }
+        receipts: { type: array, items: { $ref: '#/components/schemas/Receipt' } }
+    CollectionRow:
+      type: object
+      required: [id, reservation_id, kind, staff, payment_method, amount_mad, local_time, posted_at]
+      properties:
+        id: { type: integer }
+        reservation_id: { type: integer }
+        kind: { type: string, enum: [deposit, payment] }
+        staff: { type: string }
+        payment_method: { type: string, enum: [cash, card, transfer] }
+        amount_mad: { type: string, example: '60.25' }
+        local_time: { type: string }
+        posted_at: { type: string }
+    CollectionPage:
+      type: object
+      required: [current_page, last_page, data]
+      properties:
+        current_page: { type: integer }
+        last_page: { type: integer }
+        data: { type: array, items: { $ref: '#/components/schemas/CollectionRow' } }
+    MethodTotals:
+      type: object
+      required: [cash, card, transfer]
+      properties:
+        cash: { type: string, example: '60.25' }
+        card: { type: string, example: '60.25' }
+        transfer: { type: string, example: '60.25' }
+    Collections:
+      type: object
+      required: [date, total_mad, by_method, receipts]
+      properties:
+        date: { type: string, format: date }
+        total_mad: { type: string, example: '60.25' }
+        by_method: { $ref: '#/components/schemas/MethodTotals' }
+        receipts: { $ref: '#/components/schemas/CollectionPage' }
+    InvoiceRow:
+      type: object
+      required: [id, reservation_id, invoice_number, guest, issued_date, total_mad, paid_mad, balance_mad, status]
+      properties:
+        id: { type: integer }
+        reservation_id: { type: integer }
+        invoice_number: { type: string }
+        guest: { type: string }
+        issued_date: { type: string, format: date }
+        total_mad: { type: string }
+        paid_mad: { type: string }
+        balance_mad: { type: string }
+        status: { type: string, enum: [unpaid, partial, paid, void] }
+    StaffMember:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [hotel_manager, receptionist, housekeeping] }
+    InvoiceItem:
+      type: object
+      required: [description, quantity, unit_mad, amount_mad]
+      properties:
+        description: { type: string }
+        quantity: { type: integer }
+        posted_at: { type: string, description: UTC posting time for an extra charge. }
+        arrival: { type: string, format: date }
+        departure: { type: string, format: date }
+        unit_mad: { type: string, example: '525.11', description: Amount in MAD to two decimal places. }
+        amount_mad: { type: string, example: '525.11', description: Amount in MAD to two decimal places. }
+    Invoice:
+      type: object
+      required: [id, invoice_number, reservation_id, hotel_id, issued_at, items, subtotal_mad, tax_mad, total_mad, payment_status, payment_method, paid_mad, balance_mad, receipts]
+      properties:
+        id: { type: integer }
+        invoice_number: { type: string }
+        paid_mad: { type: string, example: '60.25' }
+        balance_mad: { type: string, example: '60.25' }
+        receipts: { type: array, items: { $ref: '#/components/schemas/Receipt' } }
+        reservation_id: { type: integer }
+        hotel_id: { type: integer }
+        issued_at: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/InvoiceItem' } }
+        subtotal_mad: { type: string, example: '525.11', description: Amount in MAD to two decimal places. }
+        tax_mad: { type: string, example: '525.11', description: Amount in MAD to two decimal places. }
+        total_mad: { type: string, example: '525.11', description: Amount in MAD to two decimal places. }
+        payment_status: { type: string, enum: [unpaid, paid, void] }
+        payment_method: { type: string, nullable: true, enum: [cash, card, transfer, null] }
+    Hotel:
+      type: object
+      required: [name, city]
+      properties:
+        name: { type: string }
+        city: { type: string }
+    Desk:
+      type: object
+      required: [hotel, today, rooms, arrivals, departures, todayArrivals, todayDepartures, upcoming]
+      properties:
+        hotel: { $ref: '#/components/schemas/Hotel' }
+        today: { type: string, format: date }
+        rooms: { type: array, items: { $ref: '#/components/schemas/Room' } }
+        arrivals: { type: integer }
+        departures: { type: integer }
+        todayArrivals: { type: array, items: { $ref: '#/components/schemas/Stay' } }
+        todayDepartures: { type: array, items: { $ref: '#/components/schemas/Stay' } }
+        upcoming: { type: array, items: { $ref: '#/components/schemas/Stay' } }
+    Booking:
+      type: object
+      required: [arrival, departure, guest_id, room_id]
+      properties:
+        arrival: { type: string, format: date }
+        departure: { type: string, format: date }
+        guest_id: { type: integer }
+        room_id: { type: integer }
+    Booked:
+      type: object
+      required: [id, total_centimes, status]
+      properties:
+        id: { type: integer }
+        total_centimes: { type: integer }
+        status: { type: string, enum: [confirmed] }
+    RoomUpdate:
+      type: object
+      required: [status]
+      properties:
+        expected_status: { type: string, enum: [available, cleaning_needed, out_of_service], description: Return 409 if readiness has changed and the requested state has not already been reached. }
+        status: { type: string, enum: [available, cleaning_needed, out_of_service] }
+    BlacklistUpdate:
+      type: object
+      required: [is_blacklisted]
+      properties:
+        is_blacklisted: { type: boolean }
+        blacklist_reason: {type: string, nullable: true, maxLength: 255, description: Required when adding the guest to the blacklist.}
+    Payment:
+      type: object
+      description: Supply both amount_mad and request_id for an installment. Omit both to settle the remaining balance.
+      required: [payment_method]
+      properties:
+        amount_mad: { type: string, pattern: '^[0-9]+(\.[0-9]{1,2})?$', example: '60.25', description: Positive MAD amount up to 99999999.99. }
+        request_id: { type: string, format: uuid }
+        payment_method: { type: string, enum: [cash, card, transfer] }
+  securitySchemes:
+    staffSession:
+      type: apiKey
+      in: cookie
+      name: hotelflow_session
