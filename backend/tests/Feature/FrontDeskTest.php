@@ -21,6 +21,45 @@ beforeEach(function () {
     $this->guestUrl = '/api/v1/guests/'.$this->guest;
 });
 
+it('extends an occupied room at the booked rate up to the next arrival', function () {
+    $this->postJson($this->stay.'/check-in')->assertNoContent();
+    DB::table('room_types')->where('id', $this->type)->update(['rate_centimes' => 30000]);
+    $this->postJson('/api/v1/reservations', array_replace($this->details, ['arrival' => '2026-05-15', 'departure' => '2026-05-17']))->assertCreated();
+    $extend = ['expected_departure' => '2026-05-12', 'departure' => '2026-05-15'];
+    $this->patchJson($this->stay.'/extend', array_replace($extend, ['departure' => '2026-05-16']))->assertConflict();
+    $this->patchJson($this->guestUrl.'/blacklist', ['is_blacklisted' => true, 'blacklist_reason' => 'Outstanding balance'])->assertNoContent();
+    $this->patchJson($this->stay.'/extend', $extend)->assertUnprocessable();
+    $this->patchJson($this->guestUrl.'/blacklist', ['is_blacklisted' => false])->assertNoContent();
+    $this->patchJson($this->stay.'/extend', $extend)->assertNoContent();
+    $this->patchJson($this->stay.'/extend', $extend)->assertNoContent();
+    $this->patchJson($this->stay.'/extend', array_replace($extend, ['departure' => '2026-05-14']))->assertConflict();
+    $this->getJson('/api/v1/reservations/calendar?start=2026-05-15')->assertJsonPath('events.0.id', $this->id);
+    $this->postJson($this->stay.'/check-out')->assertNoContent();
+    $this->getJson($this->stay.'/invoice')->assertJsonPath('items.0.quantity', 5)->assertJsonPath('subtotal_mad', '1250.25');
+});
+
+it('tracks the physical key through checkout and rejects stale handovers', function () {
+    $key = $this->stay.'/key';
+    $issue = ['state' => 'issued', 'expected_event' => null];
+    $this->patchJson($key, $issue)->assertConflict();
+    $this->postJson($this->stay.'/check-in')->assertNoContent();
+    $this->patchJson($key, $issue)->assertNoContent();
+    $this->patchJson($key, $issue)->assertNoContent();
+    $event = $this->getJson('/api/v1/reservations/calendar?start=2026-05-10')->assertJsonPath('stays.0.key_state', 'issued')->json('stays.0.key_event_id');
+    $this->postJson($this->stay.'/check-out')->assertNoContent();
+    $this->patchJson($key, ['state' => 'returned', 'expected_event' => null])->assertConflict();
+    $this->patchJson($key, ['state' => 'returned', 'expected_event' => $event])->assertNoContent();
+    $this->getJson('/api/v1/reservations?status=checked_out')->assertJsonPath('data.0.key_state', 'returned');
+    $this->assertDatabaseCount('reservation_key_events', 2);
+    $this->assertDatabaseHas('reservation_key_events', ['reservation_id' => $this->id, 'staff_id' => $this->staff->id, 'state' => 'returned']);
+});
+
+it('keeps no-shows visible on the calendar without holding nights', function () {
+    $this->postJson($this->stay.'/no-show')->assertNoContent();
+    $this->getJson('/api/v1/reservations/calendar?start=2026-05-10')->assertJsonCount(0, 'stays')
+        ->assertJsonPath('events.0.status', 'no_show')->assertJsonPath('days.0.available.0', $this->room);
+});
+
 it('settles a stay with extras, a deposit and two payment methods without duplicating receipts', function () {
     $folio = $this->stay.'/folio';
     $charge = ['request_id' => (string) \Illuminate\Support\Str::uuid(), 'description' => 'Breakfast', 'quantity' => 2, 'unit_mad' => '60.25'];

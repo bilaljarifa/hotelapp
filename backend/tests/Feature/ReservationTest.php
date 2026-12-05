@@ -37,6 +37,19 @@ it('rejects invalid dates and unavailable rooms', function () {
     $this->assertDatabaseCount('reservations',0);
 });
 
+it('shows a stay crossing the calendar boundary and releases its checkout night', function () {
+    $id = $this->postJson('/api/v1/reservations', $this->stay)->assertCreated()->json('id');
+    $url = '/api/v1/reservations/calendar?start='.today()->addDays(8)->toDateString();
+    $this->getJson($url)->assertOk()->assertJsonCount(7, 'days')
+        ->assertJsonPath('stays.0.id', $id)->assertJsonPath('days.0.available', [])
+        ->assertJsonPath('days.1.available.0', $this->stay['room_id']);
+    $this->deleteJson('/api/v1/reservations/'.$id)->assertNoContent();
+    $this->getJson($url)->assertJsonCount(0, 'stays')->assertJsonPath('days.0.available.0', $this->stay['room_id']);
+    $this->postJson('/api/v1/reservations', $this->stay)->assertCreated();
+    $this->staff->forceFill(['hotel_id' => $this->other])->save();
+    $this->getJson($url)->assertOk()->assertJsonCount(0, 'stays')->assertJsonPath('days.0.available', []);
+});
+
 it('isolates guest references, reservation visibility and cancellation', function () {
     $otherGuest = DB::table('guests')->insertGetId(['hotel_id'=>$this->other,'name'=>'Private guest']);
     $this->postJson('/api/v1/reservations', array_replace($this->stay,['guest_id'=>$otherGuest]))->assertNotFound();

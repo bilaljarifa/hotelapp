@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { csrfHeaders } from './session'
 
-export function useDeskAction(onSaved: () => void) {
+export function useDeskAction(onSaved?: () => void) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit(url: string, method: 'POST' | 'PATCH' | 'DELETE', body?: object) {
@@ -13,7 +13,7 @@ export function useDeskAction(onSaved: () => void) {
         const problem = await response.json().catch(() => null)
         throw new Error(problem?.message ?? 'The request failed. Try again.')
       }
-      onSaved()
+      onSaved?.()
       return true
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The request failed.')

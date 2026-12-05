@@ -66,6 +66,25 @@ class StayService
         }, 3);
     }
 
+    public function recordKey(int $hotel, int $id, int $staff, string $state, ?int $expected): void
+    {
+        DB::transaction(function () use ($hotel, $id, $staff, $state, $expected) {
+            $stay = DB::table('reservations')->where(['hotel_id' => $hotel, 'id' => $id])->lockForUpdate()->firstOrFail();
+            $latest = DB::table('reservation_key_events')->where('reservation_id', $id)->orderByDesc('id')->lockForUpdate()->first();
+            if ($latest?->state === $state) {
+                return;
+            }
+            abort_if($latest?->id !== $expected, 409, 'The key record changed. Reopen the reservation to see its current holder.');
+            if ($state === 'issued') {
+                abort_unless($stay->status === 'checked_in', 409, 'Check in the guest before issuing the key.');
+            } else {
+                abort_unless($latest?->state === 'issued', 409, 'There is no recorded key to return.');
+            }
+            DB::table('reservation_key_events')->insert(['reservation_id' => $id, 'staff_id' => $staff,
+                'state' => $state, 'recorded_at' => now()]);
+        }, 3);
+    }
+
     private function issueInvoice(object $stay, string $room): void
     {
         $quote = $this->folios->quote($stay, $room, locking: true);

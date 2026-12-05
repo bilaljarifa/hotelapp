@@ -31,8 +31,11 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::get('guests', [ReceptionController::class, 'guests']);
     Route::post('guests', [ReceptionController::class, 'register']);
     Route::get('availability', [ReservationController::class, 'available']);
+    Route::get('reservations/calendar', [ReservationController::class, 'calendar']);
     Route::get('reservations', [ReservationController::class, 'index']);
     Route::post('reservations', [ReservationController::class, 'store']);
+    Route::patch('reservations/{id}/extend', [ReservationController::class, 'extend'])->whereNumber('id');
+    Route::patch('reservations/{id}/key', [ReservationController::class, 'key'])->whereNumber('id');
     Route::delete('reservations/{id}', [ReservationController::class, 'transition'])->defaults('target', 'cancelled')->whereNumber('id');
     foreach (['check-in' => 'checked_in', 'check-out' => 'checked_out', 'no-show' => 'no_show'] as $action => $target) {
         Route::post("reservations/{id}/$action", [ReservationController::class, 'transition'])->defaults('target', $target)->whereNumber('id');

@@ -275,6 +275,50 @@ it('shows the blacklist reason and prevents submission for a flagged guest', asy
   expect((screen.getByRole('button', { name: 'Confirm reservation' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
+it('books a multi-night stay from an open calendar cell and shows the saved guest', async () => {
+  const room = { id: 2, number: '102', type: 'Suite', rate_centimes: 90000, status: 'available' }
+  const arrival = '2026-05-17'
+  const departure = '2026-05-19'
+  const stay = { id: 19, guest: 'Rima Atlas', room_id: 2, arrival, departure, total_centimes: 180000, status: 'confirmed' }
+  let saved = false
+  document.cookie = 'XSRF-TOKEN=test-token'
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/me')) return Response.json({ id: 1, name: 'Reception' })
+    if (url.endsWith('/desk')) return Response.json({ ...desk, rooms: [room] })
+    if (url.includes('/calendar?start=')) {
+      const start = url.split('start=')[1]
+      const days = Array.from({ length: 7 }, (_, index) => {
+        const date = new Date(Date.parse(start) + index * 86400000).toISOString().slice(0, 10)
+        return { date, available: saved && date >= arrival && date < departure ? [] : [2] }
+      })
+      return Response.json({ stays: saved ? [stay] : [], days })
+    }
+    if (url.includes('/availability?')) return Response.json([room])
+    if (url.includes('/guests?')) return Response.json({ data: [{ id: 4, name: stay.guest }] })
+    if (url.endsWith('/reservations') && init?.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({ room_id: 2, guest_id: 4, arrival, departure })
+      saved = true
+      return Response.json({ id: stay.id }, { status: 201 })
+    }
+    if (url.includes('/reservations?')) return Response.json({ data: [], last_page: 1 })
+    return new Response(null, { status: 204 })
+  }))
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Reservations' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Next week' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Book room 102 on ' + arrival }))
+  await screen.findByRole('option', { name: /102/ })
+  expect((screen.getByLabelText('Available room') as HTMLSelectElement).value).toBe('2')
+  fireEvent.change(screen.getByLabelText('Departure'), { target: { value: departure } })
+  fireEvent.change(screen.getByLabelText('Registered guest'), { target: { value: '4' } })
+  await screen.findByRole('option', { name: /102/ })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm reservation' }))
+  const block = await screen.findByRole('button', { name: /Rima Atlas Confirmed/ })
+  expect(block.closest('td')?.colSpan).toBe(2)
+  fireEvent.click(block)
+  await screen.findByRole('dialog', { name: stay.guest })
+})
+
 it('requires confirmation before moving an arrival into the no-shows register', async () => {
   document.cookie = 'XSRF-TOKEN=test-token'
   let status = 'confirmed'
@@ -296,6 +340,41 @@ it('requires confirmation before moving an arrival into the no-shows register', 
   await screen.findByText('Reservation #7 · no show')
   expect(screen.getByRole('button', { name: 'No-shows' }).getAttribute('aria-pressed')).toBe('true')
   expect(request).toHaveBeenCalledWith('/api/v1/reservations/7/no-show', expect.objectContaining({ method: 'POST' }))
+})
+
+it('manages an in-house guest from the calendar and refreshes the saved key and extension', async () => {
+  const room = { id: 2, number: '202', type: 'Apartment', rate_centimes: 45000, status: 'occupied' }
+  const stay = { id: 7, guest_id: 4, guest: 'Zina Atlas', room_id: 2, room: '202', arrival: desk.today,
+    departure: '2026-05-12', status: 'checked_in', nightly_centimes: 45000, total_centimes: 90000,
+    key_state: null as string | null, key_event_id: null as number | null, is_blacklisted: false }
+  document.cookie = 'XSRF-TOKEN=test-token'
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/me')) return Response.json({ id: 1, name: 'Reception' })
+    if (url.endsWith('/desk')) return Response.json({ ...desk, rooms: [room] })
+    if (url.includes('/calendar?')) return Response.json({ days: [{ date: desk.today, available: [] }], stays: [stay], events: [] })
+    if (url.includes('/reservations?')) return Response.json({ data: [], last_page: 1 })
+    if (url.endsWith('/key')) {
+      expect(JSON.parse(String(init?.body))).toEqual({ state: 'issued', expected_event: null })
+      stay.key_state = 'issued'; stay.key_event_id = 1
+    }
+    if (url.endsWith('/extend')) {
+      expect(JSON.parse(String(init?.body))).toEqual({ expected_departure: '2026-05-12', departure: '2026-05-13' })
+      stay.departure = '2026-05-13'; stay.total_centimes = 135000
+    }
+    return new Response(null, { status: 204 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Reservations' }))
+  const block = () => screen.findByRole('button', { name: 'Zina Atlas In-house' })
+  fireEvent.click(await block())
+  fireEvent.click(await screen.findByRole('button', { name: 'Issue key' }))
+  await screen.findByText('Room 202 key issued.')
+  fireEvent.click(await block())
+  await screen.findByText('Issued to guest')
+  fireEvent.click(screen.getByRole('button', { name: 'Extend stay' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm extension' }))
+  await screen.findByText('Reservation #7 extended to 2026-05-13.')
 })
 
 it('shows guest spending and adds or removes a booking block in the guest book', async () => {

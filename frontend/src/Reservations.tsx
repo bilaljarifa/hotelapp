@@ -2,18 +2,21 @@ import { useState } from 'react'
 import InvoiceDialog from './InvoiceDialog'
 import FolioDialog from './FolioDialog'
 import DeskDialog from './DeskDialog'
+import ReservationCalendar from './ReservationCalendar'
+import StayDialog from './StayDialog'
 import { useDeskAction } from './useDeskAction'
-import { CalendarDays, Plus } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
 import { csrfHeaders } from './session'
 import { useDeskResource } from './useDeskResource'
-import { dateLabel, followingDay, money, statusLabel } from './deskTypes'
+import { dateLabel, followingDay, money, offsetDay, statusLabel, stayLabels, stayPhase } from './deskTypes'
 import type { Guest, Page, Reservation, Room } from './deskTypes'
 import type { FormEvent } from 'react'
 
-function BookingForm({ today, onSaved, onClose }: { today: string; onSaved: (id: number) => void; onClose: () => void }) {
-  const [arrival, setArrival] = useState(today)
-  const [departure, setDeparture] = useState(followingDay(today))
-  const [roomId, setRoomId] = useState('')
+type BookingStart = { arrival: string; roomId?: number }
+function BookingForm({ today, initial, onSaved, onClose }: { today: string; initial: BookingStart; onSaved: (id: number, arrival: string) => void; onClose: () => void }) {
+  const [arrival, setArrival] = useState(initial.arrival)
+  const [departure, setDeparture] = useState(followingDay(initial.arrival))
+  const [roomId, setRoomId] = useState(initial.roomId?.toString() ?? '')
   const [guestId, setGuestId] = useState('')
   const [search, setSearch] = useState('')
   const [revision, setRevision] = useState(0)
@@ -45,7 +48,7 @@ function BookingForm({ today, onSaved, onClose }: { today: string; onSaved: (id:
         const problem = await response.json().catch(() => null)
         throw new Error(problem?.errors?.guest_id?.[0] ?? problem?.message ?? 'Unable to confirm the reservation.')
       }
-      onSaved((await response.json()).id)
+      onSaved((await response.json()).id, arrival)
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save the reservation.') }
     finally { setSaving(false) }
   }
@@ -54,15 +57,16 @@ function BookingForm({ today, onSaved, onClose }: { today: string; onSaved: (id:
     <div className="section-head"><h2>New reservation</h2><button type="button" className="text-button" onClick={onClose} disabled={saving}>Close</button></div>
     <fieldset disabled={saving}><div className="field-pair">
       <label>Arrival<input type="date" min={today} value={arrival} required onChange={e => {
-        setArrival(e.target.value); setRoomId('')
+        setArrival(e.target.value)
         if (e.target.value && departure <= e.target.value) setDeparture(followingDay(e.target.value))
       }} /></label>
-      <label>Departure<input type="date" min={arrival ? followingDay(arrival) : today} value={departure} required onChange={e => { setDeparture(e.target.value); setRoomId('') }} /></label>
+      <label>Departure<input type="date" min={arrival ? followingDay(arrival) : today} value={departure} required onChange={e => setDeparture(e.target.value)} /></label>
     </div>
-    <label>Available room<select value={roomId} required onChange={e => setRoomId(e.target.value)}>
+    <label>Available room<select value={room ? roomId : ''} required onChange={e => setRoomId(e.target.value)}>
       <option value="">{!valid ? 'Choose valid dates' : !availability.data ? 'Checking rooms…' : availability.data.length ? 'Select a room' : 'No rooms available'}</option>
       {availability.data?.map(item => <option key={item.id} value={item.id}>{item.number} · {item.type} · {money(item.rate_centimes)} / night</option>)}
     </select></label>
+    {roomId && availability.data && !room && <p role="status">The selected room is unavailable for this stay. Choose another room or change the dates.</p>}
     <div className="field-pair"><label>Find a guest<input placeholder="Search by name" value={search} onChange={e => { setSearch(e.target.value); setGuestId('') }} /></label>
     <label>Registered guest<select value={guestId} required onChange={e => setGuestId(e.target.value)}>
       <option value="">Select a guest</option>{guests.data?.data.map(item => <option key={item.id} value={item.id}>{item.name}{item.email ? ' · ' + item.email : ''}</option>)}
@@ -81,12 +85,14 @@ const filters = {
 } as const
 type Status = keyof typeof filters
 
-export default function Reservations({ today, initialNew, onChange }: { today: string; initialNew: boolean; onChange: () => void }) {
-  const [creating, setCreating] = useState(initialNew)
+export default function Reservations({ today, rooms, initialNew, onChange }: { today: string; rooms: Room[]; initialNew: boolean; onChange: () => void }) {
+  const [booking, setBooking] = useState<BookingStart | null>(initialNew ? { arrival: today } : null)
+  const [start, setStart] = useState(today)
   const [status, setStatus] = useState<Status>('confirmed')
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   const [pending, setPending] = useState<{ row: Reservation; action: 'cancel' | 'no-show' } | null>(null)
+  const [selected, setSelected] = useState<Reservation | null>(null)
   const [invoiceId, setInvoiceId] = useState<number | null>(null)
   const [folio, setFolio] = useState<Reservation | null>(null)
   const [message, setMessage] = useState('')
@@ -106,20 +112,24 @@ export default function Reservations({ today, initialNew, onChange }: { today: s
     }
   }
   return <div className="stack">
-    {creating && <BookingForm today={today} onClose={() => setCreating(false)} onSaved={id => {
-      setMessage('Reservation #' + id + ' confirmed.'); setCreating(false); setStatus('confirmed'); setPage(1); refresh()
-    }} />}
     {message && <p role="status" className="notice">{message}</p>}
     {change.error && <p role="alert">{change.error}</p>}
-    <div className="panel"><div className="section-head"><h2>Reservation register</h2>
-      {!creating && <button onClick={() => { setCreating(true); setMessage('') }}><Plus size={16} />New reservation</button>}</div>
+    {booking ? <BookingForm today={today} initial={booking} onClose={() => setBooking(null)} onSaved={(id, arrival) => {
+      setMessage('Reservation #' + id + ' confirmed.'); setBooking(null); setStatus('confirmed'); setPage(1)
+      if (arrival < start || arrival >= offsetDay(start, 7)) setStart(arrival)
+      refresh()
+    }} /> : <ReservationCalendar rooms={rooms} today={today} start={start} setStart={setStart} revision={revision} inspect={setSelected}
+      book={(arrival, roomId) => { setMessage(''); setBooking({ arrival, roomId }) }}
+      newBooking={() => { setMessage(''); setBooking({ arrival: start }) }}/>}
+    <div className="panel"><div className="section-head"><h2>Reservation register</h2></div>
       <nav className="status-filters" aria-label="Reservation status">{(Object.keys(filters) as Status[]).map(key =>
         <button className="secondary" key={key} aria-pressed={status === key} onClick={() => { setStatus(key); setPage(1); setPending(null) }}>{filters[key]}</button>)}</nav>
       {list.error ? <p role="alert">{list.error}</p> : !list.data ? <p role="status">Loading reservations…</p> :
         !list.data.data.length ? <div className="empty"><CalendarDays /><p>No reservations in this view.</p></div> :
         <><div className="table-scroll"><table><thead><tr><th>Guest</th><th>Room</th><th>Stay</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
-        <tbody>{list.data.data.map(row => <tr key={row.id}><th scope="row">{row.guest}<small>#{row.id}</small></th><td>{row.room}</td><td>{dateLabel(row.arrival)} – {dateLabel(row.departure)}</td><td>{money(row.total_centimes)}</td>
-          <td><span className={'pill ' + row.status}>{statusLabel(row.status)}</span></td><td><div className="room-actions">
+        <tbody>{list.data.data.map(row => <tr key={row.id}><th scope="row"><button className="text-button" onClick={() => setSelected(row)}>{row.guest}</button><small>#{row.id}{row.is_blacklisted ? ' · Booking blocked' : ''}</small></th><td>{row.room}</td><td>{dateLabel(row.arrival)} – {dateLabel(row.departure)}</td><td>{money(row.total_centimes)}</td>
+          <td><span className={'stay-chip phase-' + stayPhase(row, today)}>{stayLabels[stayPhase(row, today)]}</span>
+            {row.key_state === 'issued' && <small>Key with guest</small>}</td><td><div className="room-actions">
           {row.status === 'confirmed' && <>
               {row.arrival <= today && row.departure > today && <button disabled={change.busy} onClick={() => void transition(row.id, 'check-in')}>Check in</button>}
               {row.arrival <= today && <button className="secondary" onClick={() => setPending({ row, action: 'no-show' })}>No-show</button>}
@@ -130,6 +140,11 @@ export default function Reservations({ today, initialNew, onChange }: { today: s
           </div></td></tr>)}</tbody></table></div>
           {list.data.last_page > 1 && <nav className="pager" aria-label="Reservation pages"><button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>{page} / {list.data.last_page}<button disabled={page === list.data.last_page} onClick={() => setPage(page + 1)}>Next</button></nav>}</>}
     </div>
+    {selected && <StayDialog stay={selected} today={today} close={() => setSelected(null)}
+      saved={notice => { setMessage(notice); setSelected(null); refresh() }}
+      checkIn={() => { setSelected(null); void transition(selected.id, 'check-in') }}
+      checkOut={() => { setSelected(null); void transition(selected.id, 'check-out') }}
+      noShow={() => { setPending({ row: selected, action: 'no-show' }); setSelected(null) }}/>}
     {pending && <DeskDialog titleId="confirm-action" onClose={() => setPending(null)}>
       <div className="stack"><h2 id="confirm-action">{pending.action === 'cancel' ? 'Cancel reservation?' : 'Mark guest as a no-show?'}</h2>
         <p>{pending.row.guest} · Room {pending.row.room} · {pending.row.arrival} – {pending.row.departure}</p>

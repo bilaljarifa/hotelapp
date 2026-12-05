@@ -132,7 +132,7 @@ export default function Reception({ profile, signOut, signingOut }: { profile: P
         view === 'Ménage' ? <CleaningQueue rooms={data.rooms} refresh={refresh}/> :
         view === 'Factures' ? <InvoiceRegister openReservations={() => navigate('Reservations')}/> :
         view === 'Daily collections' ? <Collections today={data.today}/> :
-        view === 'Guest book' ? <GuestBook/> : <Reservations today={data.today} initialNew={newBooking} onChange={() => setRevision(v => v + 1)}/>}
+        view === 'Guest book' ? <GuestBook/> : <Reservations rooms={data.rooms} today={data.today} initialNew={newBooking} onChange={() => setRevision(v => v + 1)}/>}
       </main>
   </div>
 }
