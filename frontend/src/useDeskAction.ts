@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { csrfHeaders } from './session'
+import { csrfHeaders, staffRequest } from './session'
 
 export function useDeskAction(onSaved?: () => void) {
   const [busy, setBusy] = useState(false)
@@ -8,7 +8,7 @@ export function useDeskAction(onSaved?: () => void) {
     setBusy(true)
     setError('')
     try {
-      const response = await fetch(url, { method, headers: await csrfHeaders(), body: body && JSON.stringify(body) })
+      const response = await staffRequest(url, { method, headers: await csrfHeaders(), body: body && JSON.stringify(body) })
       if (!response.ok) {
         const problem = await response.json().catch(() => null)
         throw new Error(problem?.message ?? 'The request failed. Try again.')

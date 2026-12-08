@@ -92,7 +92,6 @@ form button { justify-self: start; }
 .staff-name { font-weight: 500; font-size: .9rem; }
 .staff-identity { display: grid; margin-right: .6rem; }
 .staff-identity small { color: #dbe9ff; font-size: .77rem; }
-.demo-roles { display: grid; gap: .5rem; }
 .avatar { display: grid; place-items: center; width: 2.1rem; aspect-ratio: 1; border-radius: 50%; background: #deefff; color: #173d70; font-size: .76rem; font-weight: 700; }
 .staff-tools .icon-button { padding: .45rem; min-height: 2.3rem; color: #f3f8ff; background: transparent; }
 .staff-tools .icon-button:hover { background: #235494; }
@@ -139,11 +138,17 @@ form button { justify-self: start; }
 .login-content > p { margin: .6rem 0 1.8rem; }
 .login-content form { gap: .4rem; }
 .login-content input { margin-bottom: .6rem; }
-.login-content form button, .demo-entry button { width: 100%; }
-.login-content form button { justify-content: space-between; margin-top: .4rem; }
-.demo-entry { margin-top: 1.75rem; border-top: 1px solid var(--line); padding-top: 1.2rem; }
-.demo-entry h2 { font-size: 1.5rem; }
-.demo-entry p { font-size: .9rem; margin: .4rem 0 .8rem; }
+.login-content form > button { width: 100%; justify-content: space-between; margin-top: .4rem; }
+.password-field { position: relative; margin-bottom: .6rem; }
+.password-field input { padding-right: 3rem; margin: 0; }
+.password-field button { position: absolute; inset: 2px 2px 2px auto; width: 2.75rem; }
+.demo-accounts { margin-top: 1.5rem; padding-top: 1.2rem; border-top: 1px solid var(--line); }
+.demo-accounts h2 { font-size: 1.55rem; }
+.demo-accounts > p { font-size: .88rem; margin: .25rem 0 .75rem; }
+.demo-account { display: grid; grid-template-columns: 1fr auto; align-items: center; background: var(--bg); border-radius: .45rem; padding: .5rem .8rem .75rem; margin-top: .5rem; }
+.demo-account dl { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; gap: .15rem .65rem; font-size: .86rem; }
+.demo-account dt { color: var(--muted); }
+.demo-account dd { margin: 0; overflow-wrap: anywhere; }
 
 /* Overview and room board */
 .workspace { max-width: var(--wide); margin: auto; padding: clamp(1.6rem, 3vw, 3rem) var(--gutter) 3.5rem; }
@@ -252,6 +257,8 @@ td small, th small, .receipt-list small { display: block; color: var(--muted); }
 .status-filters button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
 .booking-form { max-width: 57rem; }
+.booking-form fieldset { padding-block: .75rem; border-top: 1px solid var(--line); }
+.booking-form legend { padding-right: .65rem; font-size: 1rem; font-weight: 650; color: var(--ink); }
 .quote, .notice { padding: .8rem 1rem; background: var(--soft); border-radius: .4rem; }
 .quote, .account-balance { display: flex; align-items: baseline; justify-content: space-between; gap: .8rem; }
 .notice { color: var(--ink); }

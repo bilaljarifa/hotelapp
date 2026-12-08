@@ -5,7 +5,7 @@ import Wordmark from './Wordmark'
 type Connection = 'checking' | 'online' | 'offline'
 const labels = {
   checking: 'Checking connection…',
-  online: 'Connected to HotelFlow',
+  online: 'Connected to Town Hotel Kenitra',
   offline: 'Unavailable. Start the Laravel server and try again.',
 }
 

@@ -1,6 +1,6 @@
-# HotelFlow
+# Town Hotel Kenitra
 
-HotelFlow takes a guest from reservation through check-in, checkout and payment. Reception and management work within their assigned hotel. Housekeeping staff sign in to a room board where they can update readiness. The application uses React, TypeScript, Laravel 12 with Sanctum, and MySQL 8. Rates and invoices use Moroccan dirhams (MAD).
+Town Hotel Kenitra takes a guest from reservation through check-in, checkout and payment. Reception and management work within their assigned hotel. Housekeeping staff sign in to a room board where they can update readiness. The application uses React, TypeScript, Laravel 12 with Sanctum, and MySQL 8. Rates and invoices use Moroccan dirhams (MAD).
 
 ## Staff roles
 
@@ -12,11 +12,11 @@ Staff sign in with their own work email and password. The account’s assigned r
 | Receptionist | Reservations, arrivals, departures, guests, room readiness, invoices, payments and daily collections. |
 | Housekeeping | The **Ménage** queue and room board for cleaning and maintenance updates. |
 
-Choose **Open manager demo** on the local sign-in screen, then open **Team** to try staff administration. **Open reception demo** shows the receptionist’s view. Run `php artisan db:seed` from `backend` to add the local demo accounts to an existing installation. Manager appointments are made outside the hotel team screen.
+Sign in with your assigned staff account. Managers can open **Team** to create accounts for reception and housekeeping. Manager appointments are made outside the hotel team screen.
 
 ## Try a reservation
 
-With the local servers running, open the [reception desk](http://127.0.0.1:5173/reception) and choose **Open reception demo** to sign in as Lina Amari at Hôtel Amande.
+With the local servers running, open [staff sign-in](http://127.0.0.1:5173/login) and enter your receptionist or manager credentials.
 
 1. Open **Guest book** and register a fictional guest.
 2. Choose **New reservation**. Enter the arrival and departure dates, select an available room and find the guest by name.
@@ -169,7 +169,7 @@ npm.cmd run build
 npm.cmd run dev
 ```
 
-The local seeder creates six rooms at Hôtel Amande and a receptionist account. For manual sign-in, use `reception@example.test` with password `HotelFlow-Demo-204`. Follow [Try a reservation](#try-a-reservation) to make your first booking.
+The local seeder creates six rooms and two development accounts. For reception, use `reception@example.test` with password `HotelFlow-Demo-204`. For management, use `manager@example.test` with password `HotelFlow-Manager-Demo-204`. These accounts work only in the local environment.
 
 ## Shut down the prepared demo
 

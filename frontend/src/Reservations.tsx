@@ -6,7 +6,7 @@ import ReservationCalendar from './ReservationCalendar'
 import StayDialog from './StayDialog'
 import { useDeskAction } from './useDeskAction'
 import { CalendarDays } from 'lucide-react'
-import { csrfHeaders } from './session'
+import { csrfHeaders, staffRequest } from './session'
 import { useDeskResource } from './useDeskResource'
 import { dateLabel, followingDay, money, offsetDay, statusLabel, stayLabels, stayPhase } from './deskTypes'
 import type { Guest, Page, Reservation, Room } from './deskTypes'
@@ -35,7 +35,7 @@ function BookingForm({ today, initial, onSaved, onClose }: { today: string; init
     setSaving(true)
     setError('')
     try {
-      const response = await fetch('/api/v1/reservations', {
+      const response = await staffRequest('/api/v1/reservations', {
         method: 'POST', headers: await csrfHeaders(),
         body: JSON.stringify({ arrival, departure, room_id: room.id, guest_id: guest.id }),
       })

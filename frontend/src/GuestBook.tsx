@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import GuestDetails from './GuestDetails'
 import { useForm } from 'react-hook-form'
-import { csrfHeaders } from './session'
+import { csrfHeaders, staffRequest } from './session'
 import { useDeskResource } from './useDeskResource'
 import type { Guest, Page } from './deskTypes'
 
@@ -18,7 +18,7 @@ export default function GuestBook() {
     setNotice('')
     setError('')
     try {
-      const response = await fetch('/api/v1/guests', {
+      const response = await staffRequest('/api/v1/guests', {
         method: 'POST', headers: await csrfHeaders(), body: JSON.stringify(values),
       })
       if (response.status === 422) throw new Error('Enter a guest name and a valid email, or leave email blank.')

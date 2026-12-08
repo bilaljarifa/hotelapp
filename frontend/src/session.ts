@@ -3,6 +3,14 @@ export type StaffRole = keyof typeof roleLabels
 export type Profile = { id: number; name: string; email: string; role?: StaffRole; workspace?: 'housekeeping' }
 export type Credentials = { email: string; password: string }
 
+export async function staffRequest(url: string, options: RequestInit) {
+  const response = await fetch(url, options)
+  if (response.status === 401 && !options.signal?.aborted) {
+    window.dispatchEvent(new Event('staff-session-expired'))
+  }
+  return response
+}
+
 export async function readProfile(signal?: AbortSignal): Promise<Profile | null> {
   const response = await fetch('/api/v1/me', { headers: { Accept: 'application/json' }, signal })
   if (response.status === 401) return null

@@ -26,11 +26,12 @@ it('shows a failed connection and can recover when reception retries', async () 
   expect(screen.getByRole('status').textContent).toContain('Checking')
   await screen.findByText(/Unavailable/)
   fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
-  await screen.findByText('Connected to HotelFlow')
+  await screen.findByText('Connected to Town Hotel Kenitra')
   expect(request).toHaveBeenCalledTimes(2)
 })
 
-it('opens the reception demo, registers a guest and signs out', async () => {
+it('requires staff credentials to open reception, registers a guest and signs out', async () => {
+  window.history.replaceState({}, '', '/reception')
   const profile = { id: 1, name: 'Lina Amari', email: 'reception@example.test' }
   document.cookie = 'XSRF-TOKEN=test-token'
   const noContent = () => new Response(null, { status: 204 })
@@ -39,7 +40,7 @@ it('opens the reception demo, registers a guest and signs out', async () => {
     .mockResolvedValueOnce(noContent())
     .mockResolvedValueOnce(noContent())
     .mockResolvedValueOnce(Response.json(profile))
-    .mockResolvedValueOnce(Response.json({ today: '2026-05-10', todayArrivals: [], todayDepartures: [], upcoming: [], arrivals: 0, departures: 0, hotel: { name: 'Hôtel Amande', city: 'Marrakech' }, rooms: [
+    .mockResolvedValueOnce(Response.json({ today: '2026-05-10', todayArrivals: [], todayDepartures: [], upcoming: [], arrivals: 0, departures: 0, hotel: { name: 'Town Hotel Kenitra', city: 'Kenitra' }, rooms: [
       { id: 1, number: '101', type: 'Single', status: 'available', rate_centimes: 48000 },
     ] }))
     .mockResolvedValueOnce(Response.json({ data: [], current_page: 1, last_page: 1 }))
@@ -50,9 +51,12 @@ it('opens the reception demo, registers a guest and signs out', async () => {
     .mockResolvedValueOnce(noContent())
   vi.stubGlobal('fetch', request)
   render(<App />)
-  await screen.findByRole('heading', { name: 'Staff sign-in' })
-  fireEvent.click(screen.getByRole('button', { name: 'Open reception demo' }))
+  fireEvent.change(await screen.findByLabelText('Work email'), { target: { value: profile.email } })
+  expect(window.location.pathname).toBe('/login')
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'staff-test-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
   await screen.findByText(profile.name)
+  expect(window.location.pathname).toBe('/reception')
   expect(screen.queryByRole('button', { name: 'Team' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Room board' }))
   await screen.findByText('101')
@@ -65,9 +69,37 @@ it('opens the reception demo, registers a guest and signs out', async () => {
   await screen.findByText('Sam Demo')
   expect(request).toHaveBeenCalledWith('/api/v1/session', expect.objectContaining({
     method: 'POST', headers: expect.objectContaining({ 'X-XSRF-TOKEN': 'test-token' }),
+    body: JSON.stringify({ email: profile.email, password: 'staff-test-password' }),
   }))
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
   await screen.findByRole('heading', { name: 'Staff sign-in' })
+  expect(window.location.pathname).toBe('/login')
+})
+
+it('returns staff to sign-in when the desk session expires', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ id: 1, name: 'Reception', role: 'receptionist' }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 })))
+  render(<App />)
+  await screen.findByText('Your session has expired. Sign in again.')
+  expect(window.location.pathname).toBe('/login')
+})
+
+it('shows both local demo accounts and fills the selected credentials before sign-in', async () => {
+  const request = vi.fn().mockResolvedValue(new Response(null, { status: 401 }))
+  vi.stubGlobal('fetch', request)
+  render(<App />)
+  for (const [role, email, password] of [
+    ['receptionist', 'reception@example.test', 'HotelFlow-Demo-204'],
+    ['manager', 'manager@example.test', 'HotelFlow-Manager-Demo-204'],
+  ]) {
+    await screen.findByText(email)
+    screen.getByText(password)
+    fireEvent.click(screen.getByRole('button', { name: `Use ${role} account` }))
+    expect((screen.getByLabelText('Work email') as HTMLInputElement).value).toBe(email)
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe(password)
+  }
+  expect(request).toHaveBeenCalledTimes(1)
 })
 
 const desk = {
