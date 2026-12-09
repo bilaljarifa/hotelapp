@@ -16,9 +16,10 @@ export default function Collections({ today }: { today: string }) {
       <div className="account-balance"><span>Total received</span><strong>{data.total_mad} MAD</strong></div>
       <dl className="account-totals">{(['cash', 'card', 'transfer'] as const).map(method => <div key={method}>
         <dt>{method[0].toUpperCase() + method.slice(1)}</dt><dd>{data.by_method[method]} MAD</dd></div>)}</dl>
-      {data.receipts.data.length ? <div className="table-scroll"><table><thead><tr><th>Receipt</th><th>Local time</th><th>Stay</th><th>Recorded by</th><th>Method</th><th>MAD</th></tr></thead>
+      {data.receipts.data.length ? <div className="table-scroll"><table><thead><tr><th>Receipt</th><th>Local time</th><th>Stay</th><th>Recorded by</th><th>Method</th><th>MAD</th><th>Reçu</th></tr></thead>
         <tbody>{data.receipts.data.map(r => <tr key={r.id}><th>#{r.id}<small>{r.kind}</small></th><td>{r.local_time}</td><td>#{r.reservation_id}</td>
-          <td>{r.staff}</td><td>{r.payment_method}</td><td>{r.amount_mad}</td></tr>)}</tbody></table></div> : <p>No receipts recorded for this date.</p>}
+          <td>{r.staff}</td><td>{r.payment_method}</td><td>{r.amount_mad}</td>
+          <td><a href={'/api/v1/receipts/' + r.id + '/print'} target="_blank" rel="noopener">Imprimer le reçu</a></td></tr>)}</tbody></table></div> : <p>No receipts recorded for this date.</p>}
       {data.receipts.last_page > 1 && <nav className="pager"><button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
         {page} / {data.receipts.last_page}<button disabled={page >= data.receipts.last_page} onClick={() => setPage(page + 1)}>Next</button></nav>}
     </div>}

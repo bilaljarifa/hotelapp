@@ -7,8 +7,9 @@ import Collections from './Collections'
 import InvoiceRegister from './InvoiceRegister'
 import CleaningQueue from './CleaningQueue'
 import Team from './Team'
+import Handover from './Handover'
 import { roleLabels } from './session'
-import { Brush, FileText } from 'lucide-react'
+import { Brush, ClipboardList, FileText } from 'lucide-react'
 import Wordmark from './Wordmark'
 import { dateLabel, money, statuses, statusLabel } from './deskTypes'
 import { useDeskAction } from './useDeskAction'
@@ -18,6 +19,7 @@ import { useDeskResource } from './useDeskResource'
 
 const sections = [
   { name: 'Overview', icon: LayoutDashboard }, { name: 'Reservations', icon: CalendarDays },
+  { name: 'Shift handover', icon: ClipboardList },
   { name: 'Room board', icon: BedDouble }, { name: 'Ménage', icon: Brush }, { name: 'Guest book', icon: Users },
   { name: 'Factures', icon: FileText }, { name: 'Daily collections', icon: Receipt },
 ] as const
@@ -65,6 +67,9 @@ function Overview({ data, navigate, refresh }: { data: Desk; navigate: (view: Vi
     return 'var(--' + statuses[index] + ') ' + start + '% ' + total + '%'
   })
   return <div className="stack">
+    {data.openHandovers > 0 && <div className="panel section-head"><strong>
+      {data.openHandovers} {data.openHandovers === 1 ? 'note needs' : 'notes need'} follow-up</strong>
+      <button className="text-button" onClick={() => navigate('Shift handover')}>Review handover <ChevronRight size={15}/></button></div>}
     <div className="property-row">
       <section className="property-banner">
         {data.hotel.name === 'Hôtel Amande' && <img src="/amande-blue-courtyard.jpg" alt="Courtyard of the demo riad"/>}
@@ -129,6 +134,7 @@ export default function Reception({ profile, signOut, signingOut }: { profile: P
       {error ? <div role="alert">{error} <button onClick={() => setRevision(v => v + 1)}>Retry</button></div> : !data ? <p role="status" className="skeleton">Loading reception desk…</p> :
         view === 'Overview' ? <Overview data={data} navigate={navigate} refresh={refresh}/> : view === 'Room board' ? <RoomBoard rooms={data.rooms} refresh={refresh}/> :
         view === 'Team' && manager ? <Team/> :
+        view === 'Shift handover' ? <Handover stays={[...data.todayArrivals, ...data.todayDepartures, ...data.upcoming]} onChange={refresh}/> :
         view === 'Ménage' ? <CleaningQueue rooms={data.rooms} refresh={refresh}/> :
         view === 'Factures' ? <InvoiceRegister openReservations={() => navigate('Reservations')}/> :
         view === 'Daily collections' ? <Collections today={data.today}/> :

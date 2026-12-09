@@ -26,7 +26,8 @@ class ReceptionController extends Controller
         $upcoming = $confirmed->where('arrival', '>=', $today)->limit(5)->get();
         $arrivals = $todayArrivals->count();
         $departures = $todayDepartures->count();
-        return response()->json(compact('hotel', 'rooms', 'today', 'arrivals', 'departures', 'upcoming', 'todayArrivals', 'todayDepartures'))->header('Cache-Control', 'private, no-store');
+        $openHandovers = DB::table('handover_notes')->where('hotel_id', $hotelId)->whereNull('handled_at')->count();
+        return response()->json(compact('hotel', 'rooms', 'today', 'arrivals', 'departures', 'upcoming', 'todayArrivals', 'todayDepartures', 'openHandovers'))->header('Cache-Control', 'private, no-store');
     }
 
     public function setRoomStatus(Request $request, StayService $stays, int $id)

@@ -26,9 +26,13 @@ With the local servers running, open [staff sign-in](http://127.0.0.1:5173/login
 6. Open **Past reservations → Invoice / payment** to view the itemized stay. Enter an amount to record an installment or leave it blank to settle the remaining balance. Choose **Save as PDF** in the browser print dialog to download the invoice and its payment history.
 7. In **Room board**, filter for **cleaning needed**. After housekeeping finishes, select **Mark clean** to make the room available again.
 
+### Shift handover
+
+Receptionists and managers can open **Shift handover** to leave a note for the next shift. Enter a reservation number to show the guest and room alongside the note, or leave it blank for a general desk task. Open notes appear in the front desk overview count. Choose **Mark handled** when the task is complete. The **Handled** tab keeps the original note, author, and the name and time of the first acknowledgment.
+
 ### Factures and ménage
 
-**Factures** lists invoices issued at checkout. Search by guest name or invoice number and filter by payment status. Open an invoice to record an installment, settle the balance, or print and save it as a PDF. Receptionists and managers see invoices for their own property.
+**Factures** lists invoices issued at checkout. Search by guest name or invoice number. Select **Enregistrer un paiement** to record an installment or settle the balance in cash, by card, or by bank transfer. **Imprimer la facture** opens the itemized French invoice. Each recorded deposit or payment also has an **Imprimer le reçu** link in the guest account, invoice or **Daily collections**. Use **Imprimer ou enregistrer en PDF** on the document to choose a printer or save a PDF.
 
 **Ménage** lists rooms awaiting cleaning. After cleaning a room, select **Mark clean** to return it to reception as available. Housekeeping staff land on this queue and can switch to **Room board** to manage maintenance holds.
 

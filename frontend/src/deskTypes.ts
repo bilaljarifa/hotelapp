@@ -19,7 +19,7 @@ export function stayPhase(stay: Reservation, today: string): keyof typeof stayLa
   if (stay.status === 'checked_in' && stay.departure <= today) return stay.departure === today ? 'departing' : 'overdue'
   return stay.status
 }
-export type Desk = { hotel: { name: string; city: string }; rooms: Room[]; today: string; departures: number; arrivals: number; upcoming: Stay[]; todayArrivals: Stay[]; todayDepartures: Stay[] }
+export type Desk = { hotel: { name: string; city: string }; rooms: Room[]; today: string; departures: number; arrivals: number; openHandovers: number; upcoming: Stay[]; todayArrivals: Stay[]; todayDepartures: Stay[] }
 export const statuses: Status[] = ['available', 'occupied', 'cleaning_needed', 'out_of_service']
 export const statusLabel = (status: string) => status.replaceAll('_', ' ')
 export type Account = {

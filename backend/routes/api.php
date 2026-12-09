@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ReceptionController;
 use App\Http\Controllers\GuestController;
+use App\Http\Controllers\HandoverController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\FolioController;
 use App\Http\Controllers\CollectionsController;
@@ -23,10 +24,14 @@ Route::get('/v1/me', fn (Request $request) => response()
 
 Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::get('desk', [ReceptionController::class, 'desk']);
+    Route::get('handovers', [HandoverController::class, 'index']);
+    Route::post('handovers', [HandoverController::class, 'store']);
+    Route::patch('handovers/{id}/handle', [HandoverController::class, 'handle'])->whereNumber('id');
     Route::get('team', [TeamController::class, 'index']);
     Route::post('team', [TeamController::class, 'store']);
     Route::patch('team/{id}', [TeamController::class, 'update'])->whereNumber('id');
     Route::get('collections', CollectionsController::class);
+    Route::get('receipts/{id}/print', [CollectionsController::class, 'receipt'])->whereNumber('id');
     Route::get('invoices', [InvoiceController::class, 'index']);
     Route::get('guests', [ReceptionController::class, 'guests']);
     Route::post('guests', [ReceptionController::class, 'register']);

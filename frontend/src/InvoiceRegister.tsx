@@ -33,7 +33,10 @@ export default function InvoiceRegister({ openReservations }: { openReservations
       <div className="table-scroll"><table><thead><tr><th>Invoice</th><th>Guest</th><th>Status</th><th>Total (MAD)</th><th>Received</th><th>Balance due</th><th>Actions</th></tr></thead>
         <tbody>{data.data.map(row => <tr key={row.id}><th scope="row">{row.invoice_number}<small>{row.issued_date}</small></th>
           <td>{row.guest}</td><td>{states[row.status]}</td><td>{row.total_mad}</td><td>{row.paid_mad}</td><td><strong>{row.balance_mad}</strong></td>
-          <td><button className="secondary" onClick={() => setSelected(row.reservation_id)}>Open invoice</button></td></tr>)}</tbody></table></div>}
+          <td><div className="room-actions"><button className="secondary" onClick={() => setSelected(row.reservation_id)}>
+            {row.status === 'unpaid' || row.status === 'partial' ? 'Enregistrer un paiement' : 'Voir la facture'}</button>
+            <a href={'/api/v1/reservations/' + row.reservation_id + '/invoice?format=html'} target="_blank" rel="noopener">Imprimer la facture</a>
+          </div></td></tr>)}</tbody></table></div>}
     {data && data.last_page > 1 && <nav className="pager" aria-label="Invoice pages"><button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
       {page} / {data.last_page}<button disabled={page >= data.last_page} onClick={() => setPage(page + 1)}>Next</button></nav>}
     {selected !== null && <InvoiceDialog reservationId={selected} onClose={() => setSelected(null)} onPayment={() => { setPage(1); setRevision(v => v + 1) }}/>}

@@ -9,6 +9,23 @@ use Illuminate\Support\Facades\DB;
 
 class CollectionsController extends Controller
 {
+    public function receipt(Request $request, int $id)
+    {
+        $hotel = $request->user()->receptionHotelId();
+        $receipt = DB::table('folio_entries as e')->where('e.hotel_id', $hotel)->where('e.id', $id)
+            ->whereIn('e.kind', ['deposit', 'payment'])
+            ->join('hotels as h', 'h.id', '=', 'e.hotel_id')
+            ->join('reservations as r', 'r.id', '=', 'e.reservation_id')
+            ->join('guests as g', 'g.id', '=', 'r.guest_id')
+            ->join('users as staff', 'staff.id', '=', 'e.posted_by')
+            ->leftJoin('invoices as i', 'i.reservation_id', '=', 'r.id')
+            ->firstOrFail(['e.id', 'e.reservation_id', 'e.kind', 'e.unit_centimes', 'e.payment_method', 'e.posted_at',
+                'h.name as property', 'g.name as guest', 'staff.name as staff', 'i.invoice_number']);
+        $amount = FolioService::mad($receipt->unit_centimes);
+        $localDate = CarbonImmutable::parse($receipt->posted_at, 'UTC')->setTimezone('Africa/Casablanca')->format('d/m/Y H:i');
+        return response()->view('receipt', compact('receipt', 'amount', 'localDate'))->header('Cache-Control', 'private, no-store');
+    }
+
     public function __invoke(Request $request)
     {
         $hotel = $request->user()->receptionHotelId();

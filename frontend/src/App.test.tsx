@@ -107,6 +107,42 @@ const desk = {
   arrivals: 0, departures: 0, todayArrivals: [], todayDepartures: [], rooms: [],
 }
 
+it('posts a shift note and shows who handled it in the history', async () => {
+  document.cookie = 'XSRF-TOKEN=test-token'
+  let posted = false
+  let handled = false
+  const message = 'Expect a late arrival after 23:00.'
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/me')) return Response.json({ id: 1, name: 'Lina', role: 'receptionist' })
+    if (url.endsWith('/desk')) return Response.json({ ...desk, openHandovers: posted && !handled ? 1 : 0 })
+    if (url.endsWith('/handovers') && init?.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({ message, reservation_id: '9' })
+      posted = true
+    }
+    if (url.endsWith('/handovers/1/handle') && init?.method === 'PATCH') handled = true
+    if (url.includes('/handovers?')) {
+      const visible = posted && url.includes('status=' + (handled ? 'handled' : 'open'))
+      return Response.json({ last_page: 1, data: visible ? [{ id: 1, message, reservation_id: 9, guest: 'Amal', room: '204',
+        author: 'Lina', posted_at: '2026-12-08 16:00:00', handler: handled ? 'Lina' : null,
+        handled_at: handled ? '2026-12-08 18:00:00' : null }] : [] })
+    }
+    return new Response(null, { status: 204 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<App/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Shift handover' }))
+  fireEvent.change(await screen.findByLabelText('Note for the next shift'), { target: { value: message } })
+  fireEvent.change(screen.getByLabelText('Reservation number (optional)'), { target: { value: '9' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Post note' }))
+  await screen.findByText('Reservation #9 · Amal · Room 204')
+  fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Review handover' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark handled' }))
+  await screen.findByText('No notes awaiting handover.')
+  fireEvent.click(screen.getByRole('button', { name: 'Handled' }))
+  await screen.findByText(/Handled by Lina/)
+})
+
 it('checks in an arrival, checks out a departure, cleans the room and records payment', async () => {
   document.cookie = 'XSRF-TOKEN=test-token'
   const stay = { id: 12, guest: 'Amal Test', room: '307', arrival: desk.today, departure: '2026-05-11', total_centimes: 45000 }
@@ -150,7 +186,7 @@ it('checks in an arrival, checks out a departure, cleans the room and records pa
   fireEvent.click(screen.getByRole('button', { name: 'Record full payment' }))
   await screen.findByText('Payment · paid card')
   expect(request).toHaveBeenCalledWith('/api/v1/invoices/21/pay', expect.objectContaining({ method: 'PATCH', body: '{"payment_method":"card"}' }))
-  expect(screen.getByRole('link', { name: /Print invoice/ }).getAttribute('href')).toBe('/api/v1/reservations/12/invoice?format=html')
+  expect(screen.getByRole('link', { name: 'Imprimer la facture' }).getAttribute('href')).toBe('/api/v1/reservations/12/invoice?format=html')
 })
 
 it('posts breakfast and a deposit to an in-house account and finds the cash receipt in daily collections', async () => {
@@ -197,9 +233,11 @@ it('posts breakfast and a deposit to an in-house account and finds the cash rece
   fireEvent.change(screen.getByLabelText('Deposit (MAD)'), { target: { value: '100.00' } })
   fireEvent.click(screen.getByRole('button', { name: 'Record deposit' }))
   await screen.findByText('520.00 MAD', { selector: 'strong' })
+  expect(screen.getByRole('link', { name: 'Imprimer le reçu' }).getAttribute('href')).toBe('/api/v1/receipts/4/print')
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   fireEvent.click(screen.getByRole('button', { name: 'Daily collections' }))
   await screen.findByText('15:00')
+  expect(screen.getByRole('link', { name: 'Imprimer le reçu' }).getAttribute('href')).toBe('/api/v1/receipts/4/print')
   expect(request).toHaveBeenCalledWith('/api/v1/collections?date=' + desk.today + '&page=1', expect.anything())
 })
 
@@ -257,9 +295,10 @@ it('finds a facture and updates the invoice register after settlement', async ()
   fireEvent.click(await screen.findByRole('button', { name: 'Factures' }))
   fireEvent.change(await screen.findByLabelText('Find an invoice'), { target: { value: 'Sam Atlas' } })
   fireEvent.change(screen.getByLabelText('Payment status'), { target: { value: 'partial' } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Open invoice' }))
+  expect((await screen.findByRole('link', { name: 'Imprimer la facture' })).getAttribute('href')).toBe('/api/v1/reservations/17/invoice?format=html')
+  fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer un paiement' }))
   expect(request).toHaveBeenCalledWith('/api/v1/invoices?page=1&search=Sam+Atlas&status=partial', expect.anything())
-  expect((await screen.findByRole('link', { name: /Print invoice/ })).getAttribute('href')).toContain('/17/invoice?format=html')
+  await screen.findByRole('button', { name: 'Record full payment' })
   fireEvent.click(screen.getByRole('button', { name: 'Record full payment' }))
   await screen.findByText(/Payment · paid/)
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))

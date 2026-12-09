@@ -155,6 +155,6 @@ export default function Reservations({ today, rooms, initialNew, onChange }: { t
             {pending.action === 'cancel' ? 'Confirm cancellation' : 'Confirm no-show'}</button></div>
       </div></DeskDialog>}
     {folio && <FolioDialog stay={folio} onClose={() => setFolio(null)}/>}
-    {invoiceId !== null && <InvoiceDialog reservationId={invoiceId} onClose={() => setInvoiceId(null)}/>}
+    {invoiceId !== null && <InvoiceDialog reservationId={invoiceId} onClose={() => setInvoiceId(null)} onPayment={refresh}/>}
   </div>
 }

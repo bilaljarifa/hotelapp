@@ -15,7 +15,8 @@ export function AccountSummary({ account }: { account: Account }) {
       <div><dt>Total</dt><dd>{account.total_mad} MAD</dd></div><div><dt>Received</dt><dd>{account.paid_mad} MAD</dd></div>
     </dl>
     {account.receipts.length > 0 && <section><h3>Payments received</h3><ul className="receipt-list">{account.receipts.map(r =>
-      <li key={r.id}><span>#{r.id} · {r.kind} · {r.payment_method}<small>{r.posted_at} UTC</small></span><strong>{r.amount_mad} MAD</strong></li>)}</ul></section>}
+      <li key={r.id}><span>#{r.id} · {r.kind} · {r.payment_method}<small>{r.posted_at} UTC</small></span><strong>{r.amount_mad} MAD</strong>
+        <a href={'/api/v1/receipts/' + r.id + '/print'} target="_blank" rel="noopener">Imprimer le reçu</a></li>)}</ul></section>}
   </div>
 }
 

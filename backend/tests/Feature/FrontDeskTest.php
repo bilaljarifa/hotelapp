@@ -75,6 +75,11 @@ it('settles a stay with extras, a deposit and two payment methods without duplic
     $this->getJson($folio)->assertOk()->assertJsonPath('items.1.amount_mad', '120.50')
         ->assertJsonPath('paid_mad', '200.00')->assertJsonPath('balance_mad', '451.63');
     $this->getJson('/api/v1/collections?date=2026-05-10')->assertJsonPath('by_method.cash', '200.00')->assertJsonCount(1, 'receipts.data');
+    $depositId = DB::table('folio_entries')->where('request_id', $deposit['request_id'])->value('id');
+    $this->get("/api/v1/receipts/$depositId/print")->assertOk()->assertSee('Acompte')->assertSee('Espèces')
+        ->assertSee('200.00 MAD')->assertSee('Lina Atlas')->assertSee($this->staff->name);
+    $chargeId = DB::table('folio_entries')->where('request_id', $charge['request_id'])->value('id');
+    $this->get("/api/v1/receipts/$chargeId/print")->assertNotFound();
     $this->postJson($this->stay.'/check-out')->assertNoContent();
     $this->postJson($folio.'/charges', array_replace($charge, ['request_id' => (string) \Illuminate\Support\Str::uuid()]))->assertConflict();
     $invoice = $this->getJson($this->stay.'/invoice')->assertJsonPath('subtotal_mad', '620.60')->assertJsonPath('tax_mad', '31.03')
@@ -88,7 +93,11 @@ it('settles a stay with extras, a deposit and two payment methods without duplic
     $this->patchJson($pay, $split)->assertNoContent();
     $this->patchJson($pay, $split)->assertNoContent();
     $this->getJson($this->stay.'/invoice')->assertJsonPath('balance_mad', '351.62');
-    $this->get($this->stay.'/invoice?format=html')->assertSee('Breakfast')->assertSee('351.62 MAD')->assertSee('Partially paid');
+    $this->get($this->stay.'/invoice?format=html')->assertSee('Breakfast')->assertSee('351.62 MAD')->assertSee('Partiellement payée');
+    $receiptId = DB::table('folio_entries')->where('request_id', $split['request_id'])->value('id');
+    $this->get("/api/v1/receipts/$receiptId/print")->assertOk()->assertSee('Reçu de paiement n° '.$receiptId)
+        ->assertSee('100.01 MAD')->assertSee('Virement bancaire')->assertSee($invoice['invoice_number'])
+        ->assertSee('11/05/2026 00:30')->assertSee('window.print()', false);
     $this->patchJson($pay, ['payment_method' => 'card'])->assertNoContent();
     $this->patchJson($pay, $split)->assertNoContent();
     $this->getJson($this->stay.'/invoice')->assertJsonPath('balance_mad', '0.00')->assertJsonPath('paid_mad', '651.63')
@@ -104,12 +113,15 @@ it('keeps folios and collection totals inside the assigned hotel and role', func
     $deposit = ['request_id' => (string) \Illuminate\Support\Str::uuid(), 'amount_mad' => '5.00', 'payment_method' => 'cash'];
     $this->postJson($folio.'/deposits', $deposit)->assertNoContent();
     $other = DB::table('hotels')->insertGetId(['slug' => 'other', 'name' => 'Other', 'city' => 'Rabat']);
+    $receiptId = DB::table('folio_entries')->where('request_id', $deposit['request_id'])->value('id');
     $this->staff->forceFill(['hotel_id' => $other])->save();
+    $this->get("/api/v1/receipts/$receiptId/print")->assertNotFound();
     $this->getJson($folio)->assertNotFound();
     $this->postJson($folio.'/deposits', $deposit)->assertNotFound();
     $this->getJson('/api/v1/collections?date=2026-05-10')->assertJsonPath('total_mad', '0.00')->assertJsonCount(0, 'receipts.data');
     $this->staff->forceFill(['hotel_id' => $this->hotel, 'role_id' => DB::table('roles')->where('code', 'housekeeping')->value('id')])->save();
     $this->getJson($folio)->assertForbidden();
+    $this->get("/api/v1/receipts/$receiptId/print")->assertForbidden();
     $this->postJson($folio.'/deposits', $deposit)->assertForbidden();
     $this->getJson('/api/v1/collections?date=2026-05-10')->assertForbidden();
 });

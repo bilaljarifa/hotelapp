@@ -153,6 +153,50 @@ paths:
         '404': { $ref: '#/components/responses/Error404' }
         '419': { $ref: '#/components/responses/Error419' }
         '422': { $ref: '#/components/responses/Error422' }
+  /handovers:
+    get:
+      summary: List shift notes for the signed-in receptionist or manager's hotel
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { in: query, name: status, schema: { type: string, enum: [open, handled], default: open } }
+      responses:
+        '200': { description: 'Paginated notes with author, posting time in UTC, linked guest and room, and acknowledgment details.' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '422': { $ref: '#/components/responses/Error422' }
+    post:
+      summary: Leave a shift note with an optional reservation at the same hotel
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string, maxLength: 1000 }
+                reservation_id: { type: integer, nullable: true }
+      responses:
+        '201': { description: Created note ID. }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /handovers/{id}/handle:
+    patch:
+      summary: Mark a shift note handled and preserve its first acknowledgment
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/Csrf' }
+      responses:
+        '204': { description: Note handled. }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
   /desk:
     get:
       operationId: getReceptionDesk
@@ -395,6 +439,21 @@ paths:
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
         '422': { $ref: '#/components/responses/Error422' }
+  /receipts/{id}/print:
+    get:
+      summary: Print a French receipt for one recorded deposit or invoice payment
+      security: [{ staffSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Printable receipt with the amount in MAD and the hotel's local posting time.
+          content:
+            text/html:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
   /collections:
     get:
       summary: Daily deposits and invoice payments by receipt date in Africa/Casablanca.
@@ -766,13 +825,14 @@ components:
         city: { type: string }
     Desk:
       type: object
-      required: [hotel, today, rooms, arrivals, departures, todayArrivals, todayDepartures, upcoming]
+      required: [hotel, today, rooms, arrivals, departures, todayArrivals, todayDepartures, upcoming, openHandovers]
       properties:
         hotel: { $ref: '#/components/schemas/Hotel' }
         today: { type: string, format: date }
         rooms: { type: array, items: { $ref: '#/components/schemas/Room' } }
         arrivals: { type: integer }
         departures: { type: integer }
+        openHandovers: { type: integer, minimum: 0 }
         todayArrivals: { type: array, items: { $ref: '#/components/schemas/Stay' } }
         todayDepartures: { type: array, items: { $ref: '#/components/schemas/Stay' } }
         upcoming: { type: array, items: { $ref: '#/components/schemas/Stay' } }

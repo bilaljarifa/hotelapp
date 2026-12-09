@@ -15,7 +15,7 @@ export default function InvoiceDialog({ reservationId, onClose, onPayment }: { r
       <p role="status">Payment · {data.payment_status === 'unpaid' && Number(data.paid_mad) > 0 ? 'partially paid' : data.payment_status} {data.payment_method}</p>
       {data.payment_status === 'unpaid' && <PaymentForm url={'/api/v1/invoices/' + data.id + '/pay'}
         maximum={data.balance_mad} onSaved={() => { setRevision(value => value + 1); onPayment?.() }}/>}
-      <a href={url + '?format=html'} target="_blank" rel="noopener">Print invoice or save PDF</a>
+      <a href={url + '?format=html'} target="_blank" rel="noopener">Imprimer la facture</a>
     </div>}
   </DeskDialog>
 }
