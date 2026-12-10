@@ -37,6 +37,24 @@ it('rejects invalid dates and unavailable rooms', function () {
     $this->assertDatabaseCount('reservations',0);
 });
 
+it('finds checked-in and completed stays by guest, room and reservation reference', function () {
+    $id = $this->postJson('/api/v1/reservations', $this->stay)->assertCreated()->json('id');
+    $this->travelTo(new DateTimeImmutable($this->stay['arrival'].' 12:00:00 UTC'));
+    $this->postJson("/api/v1/reservations/$id/check-in")->assertNoContent();
+    $current = '/api/v1/reservations?status=checked_in&search=';
+    $past = '/api/v1/reservations?status=checked_out&search=';
+    foreach (['Nora', '201', '%23'.$id] as $search) {
+        $this->getJson($current.$search)->assertOk()->assertJsonPath('data.0.id', $id);
+    }
+    $this->getJson($current.'Unknown')->assertJsonCount(0, 'data');
+    $this->getJson($past.'201')->assertJsonCount(0, 'data');
+    $this->postJson("/api/v1/reservations/$id/check-out")->assertNoContent();
+    $this->getJson($current.'Nora')->assertJsonCount(0, 'data');
+    $this->getJson($past.'Nora')->assertJsonPath('data.0.id', $id);
+    $this->staff->forceFill(['hotel_id' => $this->other])->save();
+    $this->getJson($past.'%23'.$id)->assertJsonCount(0, 'data');
+});
+
 it('shows a stay crossing the calendar boundary and releases its checkout night', function () {
     $id = $this->postJson('/api/v1/reservations', $this->stay)->assertCreated()->json('id');
     $url = '/api/v1/reservations/calendar?start='.today()->addDays(8)->toDateString();

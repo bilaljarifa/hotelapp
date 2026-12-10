@@ -8,7 +8,7 @@ import { useDeskAction } from './useDeskAction'
 import { CalendarDays } from 'lucide-react'
 import { csrfHeaders, staffRequest } from './session'
 import { useDeskResource } from './useDeskResource'
-import { dateLabel, followingDay, money, offsetDay, statusLabel, stayLabels, stayPhase } from './deskTypes'
+import { dateLabel, followingDay, money, offsetDay, partyLabel, paymentMethods, statusLabel, stayLabels, stayNights, stayPayment, stayPhase } from './deskTypes'
 import type { Guest, Page, Reservation, Room } from './deskTypes'
 import type { FormEvent } from 'react'
 
@@ -19,6 +19,8 @@ function BookingForm({ today, initial, onSaved, onClose }: { today: string; init
   const [roomId, setRoomId] = useState(initial.roomId?.toString() ?? '')
   const [guestId, setGuestId] = useState('')
   const [search, setSearch] = useState('')
+  const [source, setSource] = useState('Direct')
+  const [payment, setPayment] = useState('unpaid')
   const [revision, setRevision] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -27,22 +29,32 @@ function BookingForm({ today, initial, onSaved, onClose }: { today: string; init
   const guests = useDeskResource<Page<Guest>>('/api/v1/guests?search=' + encodeURIComponent(search))
   const room = availability.data?.find(item => String(item.id) === roomId)
   const guest = guests.data?.data.find(item => String(item.id) === guestId)
-  const nights = (Date.parse(departure) - Date.parse(arrival)) / 86400000
+  const nights = stayNights(arrival, departure)
+  const maxNights = arrival ? stayNights(arrival, '9999-12-31') : undefined
+  const canBookGuest = guest ? !guest.is_blacklisted : !guestId && !!search.trim()
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!room || !guest || guest.is_blacklisted || !valid) return
+    if (!room || !canBookGuest || !valid) return
+    const fields = new FormData(event.currentTarget)
     setSaving(true)
     setError('')
     try {
       const response = await staffRequest('/api/v1/reservations', {
         method: 'POST', headers: await csrfHeaders(),
-        body: JSON.stringify({ arrival, departure, room_id: room.id, guest_id: guest.id }),
+        body: JSON.stringify({ arrival, departure, room_id: room.id, ...(guest ? { guest_id: guest.id } : { guest_name: search.trim() }),
+          contact_phone: fields.get('phone') || null, arrival_time: fields.get('eta') || null,
+          adults: Number(fields.get('adults')), children: Number(fields.get('children')),
+          booking_source: source === 'Other' ? fields.get('source_name') : source, payment_status: payment,
+          ...(payment !== 'unpaid' && { payment_method: fields.get('method'), quoted_total_centimes: nights * room.rate_centimes }),
+          ...(payment === 'partial' && { amount_mad: fields.get('amount') }),
+        }),
       })
       if (response.status === 409) {
         setRoomId('')
         setRevision(value => value + 1)
-        throw new Error('Another booking or room update changed availability. Choose another room.')
+        const problem = await response.json().catch(() => null)
+        throw new Error(problem?.message ?? 'Availability changed. Check the room and price again.')
       }
       if (!response.ok) {
         const problem = await response.json().catch(() => null)
@@ -55,40 +67,63 @@ function BookingForm({ today, initial, onSaved, onClose }: { today: string; init
 
   return <form className="panel booking-form" onSubmit={submit}>
     <div className="section-head"><h2>New reservation</h2><button type="button" className="text-button" onClick={onClose} disabled={saving}>Close</button></div>
-    <fieldset disabled={saving}><div className="field-pair">
+    <fieldset disabled={saving}><legend>Guest and contact</legend>
+    <div className="field-pair"><label>Guest name<input placeholder="Full name" autoComplete="name" maxLength={120} required={!guest} value={guest?.name ?? search} onChange={e => { setSearch(e.target.value); setGuestId('') }} /></label>
+    <label>Phone number<input type="tel" name="phone" autoComplete="tel" maxLength={40} placeholder="+212 …"/></label></div>
+    <label>Registered guest<select value={guestId} onChange={e => setGuestId(e.target.value)}>
+      <option value="">New guest</option>{guests.data?.data.map(item => <option key={item.id} value={item.id}>{item.name}{item.email ? ' · ' + item.email : ''}</option>)}
+    </select></label>
+    {guest?.is_blacklisted && <p role="alert">Booking blocked · {guest.blacklist_reason}</p>}
+    </fieldset>
+    <fieldset disabled={saving}><legend>Stay and occupancy</legend><div className="field-pair">
       <label>Arrival<input type="date" min={today} value={arrival} required onChange={e => {
         setArrival(e.target.value)
-        if (e.target.value && departure <= e.target.value) setDeparture(followingDay(e.target.value))
+        if (e.target.value) setDeparture(offsetDay(e.target.value, nights > 0 ? nights : 1))
       }} /></label>
       <label>Departure<input type="date" min={arrival ? followingDay(arrival) : today} value={departure} required onChange={e => setDeparture(e.target.value)} /></label>
     </div>
+    <div className="field-pair"><label>Expected arrival time<input type="time" name="eta"/></label>
+      <label>Nights<input type="number" min={1} max={maxNights} required value={Number.isFinite(nights) ? nights : ''} onChange={e => {
+        const value = e.target.valueAsNumber
+        setDeparture(maxNights && Number.isInteger(value) && value >= 1 && value <= maxNights ? offsetDay(arrival, value) : '')
+      }}/></label></div>
+    <div className="field-pair"><label>Adults<input type="number" name="adults" defaultValue={1} min={1} max={999} required/></label>
+      <label>Children<input type="number" name="children" defaultValue={0} min={0} max={999} required/></label></div>
     <label>Available room<select value={room ? roomId : ''} required onChange={e => setRoomId(e.target.value)}>
       <option value="">{!valid ? 'Choose valid dates' : !availability.data ? 'Checking rooms…' : availability.data.length ? 'Select a room' : 'No rooms available'}</option>
       {availability.data?.map(item => <option key={item.id} value={item.id}>{item.number} · {item.type} · {money(item.rate_centimes)} / night</option>)}
     </select></label>
     {roomId && availability.data && !room && <p role="status">The selected room is unavailable for this stay. Choose another room or change the dates.</p>}
-    <div className="field-pair"><label>Find a guest<input placeholder="Search by name" value={search} onChange={e => { setSearch(e.target.value); setGuestId('') }} /></label>
-    <label>Registered guest<select value={guestId} required onChange={e => setGuestId(e.target.value)}>
-      <option value="">Select a guest</option>{guests.data?.data.map(item => <option key={item.id} value={item.id}>{item.name}{item.email ? ' · ' + item.email : ''}</option>)}
-    </select></label></div>
-    {guest?.is_blacklisted && <p role="alert">Booking blocked · {guest.blacklist_reason}</p>}
-    {guests.data?.data.length === 0 && <p>Register the guest in the guest book first.</p>}
+    </fieldset>
+    <fieldset disabled={saving}><legend>Booking source and payment</legend>
+    <div className="field-pair"><label>Booking source<select value={source} onChange={e => setSource(e.target.value)}>
+      {['Direct', 'Booking.com', 'Expedia', 'Airbnb', 'Travel agency', 'Other'].map(name => <option key={name}>{name}</option>)}</select></label>
+    <label>Room payment<select value={payment} onChange={e => setPayment(e.target.value)}>
+      <option value="unpaid">Unpaid</option><option value="partial">Partially paid</option><option value="paid">Paid in full</option></select></label></div>
+    {source === 'Other' && <label>Source name<input name="source_name" maxLength={80} required/></label>}
+    {payment !== 'unpaid' && <div className="field-pair"><label>Payment method<select name="method" defaultValue="" required>
+      <option value="" disabled>Select method</option>{Object.entries(paymentMethods).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
+      {payment === 'partial' && <label>Amount received (MAD)<input type="number" name="amount" min="0.01" max={room ? (nights * room.rate_centimes - 1) / 100 : undefined} step="0.01" required/></label>}</div>}
     </fieldset>
     {(availability.error || guests.error || error) && <p role="alert">{error || availability.error || guests.error}</p>}
     <div className="quote"><span>{room ? nights + (nights === 1 ? ' night' : ' nights') + ' × ' + money(room.rate_centimes) : 'Stay total'}</span><strong>{room && valid ? money(room.rate_centimes * nights) : '—'}</strong></div>
-    <button disabled={saving || !valid || !room || !guest || guest.is_blacklisted}>{saving ? 'Saving…' : 'Confirm reservation'}</button>
+    <button disabled={saving || !valid || !room || !canBookGuest}>{saving ? 'Saving…' : 'Confirm reservation'}</button>
   </form>
 }
 
 const filters = {
-  confirmed: 'Upcoming', checked_in: 'In-house', checked_out: 'Past reservations', no_show: 'No-shows', cancelled: 'Cancelled',
+  confirmed: 'Upcoming', checked_in: 'In-house', checked_out: 'Checked out', no_show: 'No-shows', cancelled: 'Cancelled',
 } as const
 type Status = keyof typeof filters
+const localDateTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Casablanca', dateStyle: 'medium', timeStyle: 'short' })
 
-export default function Reservations({ today, rooms, initialNew, onChange }: { today: string; rooms: Room[]; initialNew: boolean; onChange: () => void }) {
+export default function Reservations({ today, rooms, initialNew, fixedStatus, onChange }: {
+  today: string; rooms: Room[]; initialNew: boolean; fixedStatus?: 'checked_in' | 'checked_out'; onChange: () => void
+}) {
   const [booking, setBooking] = useState<BookingStart | null>(initialNew ? { arrival: today } : null)
   const [start, setStart] = useState(today)
   const [status, setStatus] = useState<Status>('confirmed')
+  const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   const [pending, setPending] = useState<{ row: Reservation; action: 'cancel' | 'no-show' } | null>(null)
@@ -96,7 +131,9 @@ export default function Reservations({ today, rooms, initialNew, onChange }: { t
   const [invoiceId, setInvoiceId] = useState<number | null>(null)
   const [folio, setFolio] = useState<Reservation | null>(null)
   const [message, setMessage] = useState('')
-  const list = useDeskResource<Page<Reservation>>('/api/v1/reservations?status=' + status + '&page=' + page, revision)
+  const query = new URLSearchParams({ status: fixedStatus ?? status, page: String(page) })
+  if (search.trim()) query.set('search', search.trim())
+  const list = useDeskResource<Page<Reservation>>('/api/v1/reservations?' + query, revision)
   function refresh() { setRevision(value => value + 1); onChange() }
   const change = useDeskAction(refresh)
   async function transition(id: number, action: 'check-in' | 'check-out' | 'cancel' | 'no-show') {
@@ -114,20 +151,29 @@ export default function Reservations({ today, rooms, initialNew, onChange }: { t
   return <div className="stack">
     {message && <p role="status" className="notice">{message}</p>}
     {change.error && <p role="alert">{change.error}</p>}
-    {booking ? <BookingForm today={today} initial={booking} onClose={() => setBooking(null)} onSaved={(id, arrival) => {
+    {!fixedStatus && (booking ? <BookingForm today={today} initial={booking} onClose={() => setBooking(null)} onSaved={(id, arrival) => {
       setMessage('Reservation #' + id + ' confirmed.'); setBooking(null); setStatus('confirmed'); setPage(1)
       if (arrival < start || arrival >= offsetDay(start, 7)) setStart(arrival)
       refresh()
     }} /> : <ReservationCalendar rooms={rooms} today={today} start={start} setStart={setStart} revision={revision} inspect={setSelected}
       book={(arrival, roomId) => { setMessage(''); setBooking({ arrival, roomId }) }}
-      newBooking={() => { setMessage(''); setBooking({ arrival: start }) }}/>}
-    <div className="panel"><div className="section-head"><h2>Reservation register</h2></div>
+      newBooking={() => { setMessage(''); setBooking({ arrival: start }) }}/>)}
+    <div className="panel">{fixedStatus ? <div className="section-head">
+      <label>Find by guest, room or reservation number<input type="search" value={search} maxLength={120}
+        onChange={event => { setSearch(event.target.value); setPage(1) }}/></label>
+      <button className="secondary" onClick={refresh}>Refresh</button></div> : <>
+      <div className="section-head"><h2>Reservation register</h2></div>
       <nav className="status-filters" aria-label="Reservation status">{(Object.keys(filters) as Status[]).map(key =>
-        <button className="secondary" key={key} aria-pressed={status === key} onClick={() => { setStatus(key); setPage(1); setPending(null) }}>{filters[key]}</button>)}</nav>
+        <button className="secondary" key={key} aria-pressed={status === key} onClick={() => { setStatus(key); setPage(1); setPending(null) }}>{filters[key]}</button>)}</nav></>}
       {list.error ? <p role="alert">{list.error}</p> : !list.data ? <p role="status">Loading reservations…</p> :
-        !list.data.data.length ? <div className="empty"><CalendarDays /><p>No reservations in this view.</p></div> :
-        <><div className="table-scroll"><table><thead><tr><th>Guest</th><th>Room</th><th>Stay</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
-        <tbody>{list.data.data.map(row => <tr key={row.id}><th scope="row"><button className="text-button" onClick={() => setSelected(row)}>{row.guest}</button><small>#{row.id}{row.is_blacklisted ? ' · Booking blocked' : ''}</small></th><td>{row.room}</td><td>{dateLabel(row.arrival)} – {dateLabel(row.departure)}</td><td>{money(row.total_centimes)}</td>
+        !list.data.data.length ? <div className="empty"><CalendarDays /><p>{search.trim() ? 'No matching stays.' : fixedStatus === 'checked_in' ? 'No guests are currently checked in.' : fixedStatus === 'checked_out' ? 'Completed stays will appear here after checkout.' : 'No reservations in this view.'}</p></div> :
+        <><div className="table-scroll"><table><thead><tr><th>Guest / phone</th><th>Room / guests</th><th>Stay / arrival time</th><th>Source</th><th>Room total / payment</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>{list.data.data.map(row => <tr key={row.id}><th scope="row"><button className="text-button" onClick={() => setSelected(row)}>{row.guest}</button>
+          <small>{row.contact_phone}</small><small>#{row.id}{row.is_blacklisted ? ' · Booking blocked' : ''}</small></th><td>{row.room}<small>{partyLabel(row)}</small></td>
+          <td>{dateLabel(row.arrival)} – {dateLabel(row.departure)}<small>{stayNights(row.arrival, row.departure)} nights{row.arrival_time && ' · ' + row.arrival_time.slice(0, 5)}</small>
+            {fixedStatus === 'checked_in' && row.checked_in_at && <small>Checked in {localDateTime.format(new Date(row.checked_in_at))}</small>}
+            {fixedStatus === 'checked_out' && row.checked_out_at && <small>Checked out {localDateTime.format(new Date(row.checked_out_at))}</small>}</td>
+          <td>{row.booking_source ?? '—'}</td><td>{money(row.total_centimes)}<small>{stayPayment(row).label}{stayPayment(row).method && ' · ' + stayPayment(row).method}</small></td>
           <td><span className={'stay-chip phase-' + stayPhase(row, today)}>{stayLabels[stayPhase(row, today)]}</span>
             {row.key_state === 'issued' && <small>Key with guest</small>}</td><td><div className="room-actions">
           {row.status === 'confirmed' && <>

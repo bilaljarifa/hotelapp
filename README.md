@@ -14,13 +14,26 @@ Staff sign in with their own work email and password. The account’s assigned r
 
 Sign in with your assigned staff account. Managers can open **Team** to create accounts for reception and housekeeping. Manager appointments are made outside the hotel team screen.
 
+## Direct booking
+
+Guests can open [Book a stay](http://127.0.0.1:5173/book), search by date and confirm a room type at its displayed rate. The guest receives a reference and pays at the hotel. The confirmed reservation appears in reception under **Direct**.
+
+## Hotel operations
+
+Open **Current guests** in reception to see who is checked in, ordered by room. After checkout, the stay appears in **Past reservations**, with the most recent checkout first. Search either list by guest name, room number or reservation reference.
+
+- Under **Reservations → In-house**, select the guest's name and **Change room**. Reception can move the guest to a clean room at the booked rate for the remaining nights. Record any outstanding key return first. Choose cleaning or maintenance for the old room. The invoice shows the nights in each room and credits the original payments.
+- In **Ménage**, assign a cleaner, start cleaning and mark the room clean. The queue lists the earliest upcoming arrivals first. Assigned staff and cleaning progress also appear on the room board. Managers can create housekeeping accounts in **Team**.
+- In **Daily collections**, select the business date and enter the shift's opening float and counted cash. A closing saves the employee, expected cash and count. Later closings for that date include newly posted cash receipts. Each date is reconciled separately.
+- In the manager's **Reports** view, select a period through today. Occupancy counts actual occupied nights against the current number of rooms. Room revenue uses the issue date of each non-void invoice and excludes tax and extras. Booking-source counts use the reservation creation date.
+
 ## Try a reservation
 
 With the local servers running, open [staff sign-in](http://127.0.0.1:5173/login) and enter your receptionist or manager credentials.
 
-1. Open **Guest book** and register a fictional guest.
-2. Choose **New reservation**. Enter the arrival and departure dates, select an available room and find the guest by name.
-3. Review the nightly rate and stay total, then choose **Confirm reservation**. The booking appears in the **Reservation register**. HotelFlow checks availability again when saving to prevent overlapping bookings for the same room.
+1. Choose **New reservation** or select an open night in the reservation calendar. Enter the guest’s full name and phone number. For a returning guest, select their registered guest record.
+2. Enter the arrival date, expected local arrival time, nights, adults and children. Check the departure date and room. Select the booking source, such as Booking.com or Expedia, and record any room payment already received with its method.
+3. Review the nightly rate and stay total, then choose **Confirm reservation**. The booking appears in the **Reservation register**. The reservation system checks availability again when saving to prevent overlapping bookings for the same room.
 4. For a stay arriving today, open **Overview → Today's arrivals** and choose **Check in**. The room becomes occupied. A check-in requires a clean, available room during the reserved dates.
 5. On departure day, use **Today's departures → Check out**. For an early or overdue checkout, open **Reservations → In-house**. Checkout issues one invoice and sends the room to cleaning.
 6. Open **Past reservations → Invoice / payment** to view the itemized stay. Enter an amount to record an installment or leave it blank to settle the remaining balance. Choose **Save as PDF** in the browser print dialog to download the invoice and its payment history.
@@ -43,7 +56,7 @@ Receptionists and managers can open **Shift handover** to leave a note for the n
 3. Check out the guest. The invoice keeps the room and breakfast prices and credits the cash already received. Record part of the balance by transfer, then settle the remainder by card. The print view lists the amounts, methods and receipt numbers.
 4. Open **Daily collections** and choose the business date. Compare cash with the till and card or transfer amounts with the terminal or bank report. Each receipt identifies the stay, local posting time and employee. Totals cover every page of receipts for that property.
 
-Deposits can be recorded after check-in up to the remaining pre-tax charges. Taxes are finalized at checkout. HotelFlow records funds collected externally. The collections journal starts with receipts entered after this upgrade. Previously settled invoices retain their paid balances.
+Reception can record an advance at booking or open the reservation and select **Record payment** before arrival. In-house guests can also make deposits against their pre-tax charges. Receipts appear in daily collections and count toward the final invoice. The booking form’s **Paid in full** covers the quoted room price. Extras and tax are finalized at checkout. The front desk records funds collected externally. Previously settled invoices retain their paid balances.
 
 ### No-shows, guest flags and billing
 

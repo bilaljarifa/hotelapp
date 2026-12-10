@@ -4,13 +4,14 @@ import { Link } from 'react-router-dom'
 import GuestBook from './GuestBook'
 import Reservations from './Reservations'
 import Collections from './Collections'
+import ManagerReport from './ManagerReport'
 import InvoiceRegister from './InvoiceRegister'
 import CleaningQueue from './CleaningQueue'
 import Team from './Team'
 import Handover from './Handover'
 import { roleLabels } from './session'
 import { Brush, ClipboardList, FileText } from 'lucide-react'
-import Wordmark from './Wordmark'
+import Wordmark, { hotelName } from './Wordmark'
 import { dateLabel, money, statuses, statusLabel } from './deskTypes'
 import { useDeskAction } from './useDeskAction'
 import type { Desk, Room, Stay } from './deskTypes'
@@ -19,11 +20,12 @@ import { useDeskResource } from './useDeskResource'
 
 const sections = [
   { name: 'Overview', icon: LayoutDashboard }, { name: 'Reservations', icon: CalendarDays },
+  { name: 'Current guests', icon: Users }, { name: 'Past reservations', icon: BookOpen },
   { name: 'Shift handover', icon: ClipboardList },
   { name: 'Room board', icon: BedDouble }, { name: 'Ménage', icon: Brush }, { name: 'Guest book', icon: Users },
   { name: 'Factures', icon: FileText }, { name: 'Daily collections', icon: Receipt },
 ] as const
-const managerSections = [...sections, { name: 'Team', icon: Users }] as const
+const managerSections = [...sections, { name: 'Reports', icon: LayoutDashboard }, { name: 'Team', icon: Users }] as const
 type View = typeof managerSections[number]['name']
 
 function RoomBoard({ rooms, refresh }: { rooms: Room[]; refresh: () => void }) {
@@ -37,6 +39,7 @@ function RoomBoard({ rooms, refresh }: { rooms: Room[]; refresh: () => void }) {
     <div className="room-grid">{visible.map(room => <article key={room.id} className={'room-card ' + room.status} aria-label={'Room ' + room.number}>
       <header><BedDouble size={23}/><span className={'pill ' + room.status}>{statusLabel(room.status)}</span></header>
       <h3>{room.number}</h3><p>{room.type} <span>·</span> {money(room.rate_centimes)} / night</p>
+      {room.cleaner && <p>{room.cleaning_started_at ? 'Cleaning in progress' : 'Assigned'} · {room.cleaner}</p>}
       {room.status !== 'occupied' && <div className="room-actions">{statuses.filter(s => s !== 'occupied' && s !== room.status).map(s =>
         <button key={s} className="text-button" disabled={action.busy} onClick={() => void action.submit('/api/v1/rooms/' + room.id + '/status', 'PATCH', { status: s })}>
           {s === 'available' ? 'Mark clean' : s === 'cleaning_needed' ? 'Send to cleaning' : 'Take out of service'}</button>)}</div>}
@@ -51,7 +54,7 @@ function DailyStays({ title, stays, action, refresh }: { title: string; stays: S
     <span className={'icon-box ' + action}><Icon size={19}/></span><h2>{title}</h2></div>
     <span className="count">{stays.length}</span></header>
     {stays.length === 0 ? <p>No stays due today.</p> : <ul className="guest-list">{stays.map(stay =>
-      <li key={stay.id}><span>{stay.guest} · Room {stay.room}</span>
+      <li key={stay.id}><span>{action === 'check-in' && stay.arrival_time && <strong>{stay.arrival_time.slice(0, 5)} · </strong>}{stay.guest} · Room {stay.room}</span>
         <button disabled={change.busy} onClick={() => void change.submit('/api/v1/reservations/' + stay.id + '/' + action, 'POST')}>
           {action === 'check-in' ? 'Check in' : 'Check out'}</button></li>)}</ul>}
     {change.error && <p role="alert">{change.error}</p>}
@@ -72,7 +75,7 @@ function Overview({ data, navigate, refresh }: { data: Desk; navigate: (view: Vi
       <button className="text-button" onClick={() => navigate('Shift handover')}>Review handover <ChevronRight size={15}/></button></div>}
     <div className="property-row">
       <section className="property-banner">
-        {data.hotel.name === 'Hôtel Amande' && <img src="/amande-blue-courtyard.jpg" alt="Courtyard of the demo riad"/>}
+        {data.hotel.name === hotelName && <img src="/amande-blue-courtyard.jpg" alt="Courtyard of the demo riad"/>}
         <div className="property-caption"><p><MapPin size={15}/>{data.hotel.city}</p><h2>{data.hotel.name}</h2></div>
       </section>
       <article className="panel readiness"><header className="section-head"><h2>Room conditions</h2>
@@ -117,7 +120,7 @@ export default function Reception({ profile, signOut, signingOut }: { profile: P
   return <div className={'shell' + (compact ? ' compact' : '')}>
     <header className="app-header"><div className="header-inner">
       <Wordmark/>
-      <div className="property-context"><Building2 size={16}/>{data?.hotel.name ?? 'Reception'}</div>
+      <div className="property-context"><Building2 size={16}/>{data?.hotel.name === hotelName ? 'Reception' : data?.hotel.name ?? 'Reception'}</div>
       <div className="staff-tools"><span className="avatar" aria-hidden="true">{profile.name.split(' ').map(part => part[0]).slice(0,2).join('')}</span>
         <div className="staff-identity"><span className="staff-name">{profile.name}</span>{profile.role && <small>{roleLabels[profile.role]}</small>}</div>
         <Link className="icon-button" to="/status" title="Connection status" aria-label="Connection status"><CircleHelp size={19}/></Link>
@@ -134,11 +137,13 @@ export default function Reception({ profile, signOut, signingOut }: { profile: P
       {error ? <div role="alert">{error} <button onClick={() => setRevision(v => v + 1)}>Retry</button></div> : !data ? <p role="status" className="skeleton">Loading reception desk…</p> :
         view === 'Overview' ? <Overview data={data} navigate={navigate} refresh={refresh}/> : view === 'Room board' ? <RoomBoard rooms={data.rooms} refresh={refresh}/> :
         view === 'Team' && manager ? <Team/> :
+        view === 'Reports' && manager ? <ManagerReport today={data.today}/> :
         view === 'Shift handover' ? <Handover stays={[...data.todayArrivals, ...data.todayDepartures, ...data.upcoming]} onChange={refresh}/> :
         view === 'Ménage' ? <CleaningQueue rooms={data.rooms} refresh={refresh}/> :
         view === 'Factures' ? <InvoiceRegister openReservations={() => navigate('Reservations')}/> :
         view === 'Daily collections' ? <Collections today={data.today}/> :
-        view === 'Guest book' ? <GuestBook/> : <Reservations rooms={data.rooms} today={data.today} initialNew={newBooking} onChange={() => setRevision(v => v + 1)}/>}
+        view === 'Guest book' ? <GuestBook/> : <Reservations key={view} rooms={data.rooms} today={data.today} initialNew={newBooking}
+          fixedStatus={view === 'Current guests' ? 'checked_in' : view === 'Past reservations' ? 'checked_out' : undefined} onChange={refresh}/>}
       </main>
   </div>
 }

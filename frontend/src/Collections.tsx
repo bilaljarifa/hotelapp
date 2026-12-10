@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Page } from './deskTypes'
 import { useDeskResource } from './useDeskResource'
+import Drawer from './Drawer'
 
 type Receipt = { id: number; reservation_id: number; local_time: string; kind: string; staff: string; payment_method: string; amount_mad: string }
 type Journal = { by_method: Record<'cash' | 'card' | 'transfer', string>; total_mad: string; receipts: Page<Receipt> }
@@ -10,7 +11,7 @@ export default function Collections({ today }: { today: string }) {
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   const { data, error } = useDeskResource<Journal>(date ? '/api/v1/collections?date=' + date + '&page=' + page : null, revision)
-  return <section className="panel"><header className="section-head"><label>Business date<input type="date" value={date} onChange={e => { setDate(e.target.value); setPage(1) }}/></label>
+  return <div className="stack"><section className="panel"><header className="section-head"><label>Business date<input type="date" value={date} onChange={e => { setDate(e.target.value); setPage(1) }}/></label>
     <button className="secondary" disabled={!date} onClick={() => setRevision(n => n + 1)}>Refresh</button></header>
     {!date ? <p>Choose a business date.</p> : error ? <p role="alert">{error}</p> : !data ? <p>Loading receipts…</p> : <div className="stack">
       <div className="account-balance"><span>Total received</span><strong>{data.total_mad} MAD</strong></div>
@@ -23,5 +24,5 @@ export default function Collections({ today }: { today: string }) {
       {data.receipts.last_page > 1 && <nav className="pager"><button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
         {page} / {data.receipts.last_page}<button disabled={page >= data.receipts.last_page} onClick={() => setPage(page + 1)}>Next</button></nav>}
     </div>}
-  </section>
+  </section>{date && <Drawer key={date} date={date} today={today}/>}</div>
 }

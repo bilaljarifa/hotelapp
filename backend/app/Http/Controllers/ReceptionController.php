@@ -19,7 +19,8 @@ class ReceptionController extends Controller
         $today = now('Africa/Casablanca')->toDateString();
         $stays = DB::table('reservations')->where('reservations.hotel_id', $hotelId)
             ->join('guests', 'guests.id', '=', 'reservations.guest_id')->join('rooms', 'rooms.id', '=', 'reservations.room_id')
-            ->select('reservations.id', 'guests.name as guest', 'rooms.number as room', 'arrival', 'departure')->orderBy('arrival')->orderBy('reservations.id');
+            ->select('reservations.id', 'guests.name as guest', 'rooms.number as room', 'arrival', 'arrival_time', 'departure')
+            ->orderBy('arrival')->orderByRaw('CASE WHEN arrival_time IS NULL THEN 1 ELSE 0 END')->orderBy('arrival_time')->orderBy('reservations.id');
         $confirmed = (clone $stays)->where('reservations.status', 'confirmed');
         $todayArrivals = (clone $confirmed)->where('arrival', $today)->get();
         $todayDepartures = (clone $stays)->where('reservations.status', 'checked_in')->where('departure', $today)->get();
@@ -48,9 +49,15 @@ class ReceptionController extends Controller
 
     private function rooms(int $hotelId)
     {
+        $next = DB::table('reservations')->whereColumn('room_id', 'rooms.id')->where('status', 'confirmed')
+            ->where('arrival', '>=', now('Africa/Casablanca')->toDateString())->orderBy('arrival')
+            ->orderByRaw('CASE WHEN arrival_time IS NULL THEN 1 ELSE 0 END')->orderBy('arrival_time')->orderBy('id')->limit(1);
         return Room::query()->join('room_types', 'rooms.room_type_id', '=', 'room_types.id')
+            ->leftJoin('users as cleaner', 'cleaner.id', '=', 'rooms.cleaner_id')
             ->where('rooms.hotel_id', $hotelId)->orderBy('number')
-            ->get(['rooms.id', 'number', 'status', 'room_types.name as type', 'rate_centimes']);
+            ->select(['rooms.id', 'number', 'status', 'room_types.name as type', 'rate_centimes',
+                'rooms.cleaner_id', 'cleaner.name as cleaner', 'cleaning_started_at'])
+            ->addSelect(['next_arrival' => (clone $next)->select('arrival'), 'next_time' => (clone $next)->select('arrival_time')])->get();
     }
 
     public function guests(Request $request): JsonResponse

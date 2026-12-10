@@ -31,11 +31,7 @@ class FolioService
         $query = $this->entries($stay->hotel_id, $stay->id)->orderBy('id');
         $entries = ($locking ? $query->lockForUpdate() : $query)->get();
         $subtotal = (int) $stay->total_centimes;
-        $nights = (int) CarbonImmutable::parse($stay->arrival, 'UTC')->diffInDays(CarbonImmutable::parse($stay->departure, 'UTC'));
-        $items = [[
-            'description' => 'Room '.$room, 'arrival' => $stay->arrival, 'departure' => $stay->departure,
-            'quantity' => $nights, 'unit_mad' => self::mad($stay->nightly_centimes), 'amount_mad' => self::mad($subtotal),
-        ]];
+        $items = $this->roomLines($stay, $room);
         foreach ($entries->where('kind', 'charge') as $entry) {
             $amount = $entry->quantity * $entry->unit_centimes;
             $subtotal += $amount;
@@ -56,6 +52,30 @@ class FolioService
         ];
     }
 
+    private function roomLines(object $stay, string $currentRoom): array
+    {
+        $moves = DB::table('room_moves as m')->join('rooms as r', 'r.id', '=', 'm.from_room')
+            ->where('m.reservation_id', $stay->id)->orderBy('m.id')->get(['r.number', 'm.moved_at']);
+        $periods = [];
+        foreach ($moves as $move) {
+            $date = CarbonImmutable::parse($move->moved_at, 'UTC')->setTimezone('Africa/Casablanca')->toDateString();
+            $periods[] = [$move->number, $date];
+        }
+        $periods[] = [$currentRoom, $stay->departure];
+        $start = $stay->arrival;
+        $lines = [];
+        foreach ($periods as [$number, $end]) {
+            if ($end > $start) {
+                $nights = (int) CarbonImmutable::parse($start, 'UTC')->diffInDays(CarbonImmutable::parse($end, 'UTC'));
+                $lines[] = ['description' => 'Room '.$number, 'arrival' => $start, 'departure' => $end,
+                    'quantity' => $nights, 'unit_mad' => self::mad($stay->nightly_centimes),
+                    'amount_mad' => self::mad($nights * $stay->nightly_centimes)];
+            }
+            $start = $end;
+        }
+        return $lines;
+    }
+
     public function postEntry(int $hotel, int $id, int $staff, string $key, array $entry): void
     {
         DB::transaction(function () use ($hotel, $id, $staff, $key, $entry) {
@@ -63,7 +83,8 @@ class FolioService
             if ($this->alreadyPosted($hotel, $id, $key, $entry)) {
                 return;
             }
-            abort_unless($stay->status === 'checked_in', 409, 'Only an in-house stay can receive a charge or deposit.');
+            $advance = $stay->status === 'confirmed' && $entry['kind'] === 'deposit';
+            abort_unless($advance || $stay->status === 'checked_in', 409, 'Only active stays can receive deposits. Check in the guest before posting charges.');
             if ($entry['kind'] === 'deposit') {
                 $room = DB::table('rooms')->where('id', $stay->room_id)->value('number');
                 $quote = $this->quote($stay, $room);

@@ -1,6 +1,10 @@
 <?php
 
 use App\Http\Controllers\ReceptionController;
+use App\Http\Controllers\DrawerController;
+use App\Http\Controllers\ManagerReportController;
+use App\Http\Controllers\PublicBookingController;
+use App\Http\Controllers\HousekeepingController;
 use App\Http\Controllers\GuestController;
 use App\Http\Controllers\HandoverController;
 use App\Http\Controllers\TeamController;
@@ -23,6 +27,12 @@ Route::get('/v1/me', fn (Request $request) => response()
     ->middleware('auth:sanctum');
 
 Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
+    Route::get('drawer', [DrawerController::class, 'index']);
+    Route::post('drawer', [DrawerController::class, 'store']);
+    Route::get('reports', ManagerReportController::class);
+    Route::get('housekeeping/staff', [HousekeepingController::class, 'staff']);
+    Route::patch('rooms/{id}/assignment', [HousekeepingController::class, 'update'])->whereNumber('id');
+    Route::patch('reservations/{id}/move', [ReservationController::class, 'move'])->whereNumber('id');
     Route::get('desk', [ReceptionController::class, 'desk']);
     Route::get('handovers', [HandoverController::class, 'index']);
     Route::post('handovers', [HandoverController::class, 'store']);
@@ -55,3 +65,6 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::get('reservations/{id}/invoice', [InvoiceController::class, 'show'])->whereNumber('id');
     Route::patch('invoices/{id}/pay', [InvoiceController::class, 'pay'])->whereNumber('id');
 });
+
+Route::get('v1/public/availability', [PublicBookingController::class, 'search'])->middleware('throttle:60,1');
+Route::post('v1/public/bookings', [PublicBookingController::class, 'store'])->middleware('throttle:12,1');

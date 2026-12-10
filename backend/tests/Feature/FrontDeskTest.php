@@ -21,6 +21,38 @@ beforeEach(function () {
     $this->guestUrl = '/api/v1/guests/'.$this->guest;
 });
 
+it('saves guest and stay details with an advance receipt that is credited at checkout', function () {
+    $input = ['room_id' => $this->room, 'arrival' => '2026-05-12', 'departure' => '2026-05-15',
+        'guest_name' => 'Mina Example', 'contact_phone' => '+212 600 000 000', 'arrival_time' => '18:30',
+        'adults' => 2, 'children' => 1, 'booking_source' => 'Expedia', 'payment_status' => 'partial',
+        'payment_method' => 'card', 'amount_mad' => '300.00'];
+    $id = $this->postJson('/api/v1/reservations', $input)->assertCreated()->json('id');
+    $this->getJson('/api/v1/reservations/calendar?start=2026-05-12')->assertJsonPath('stays.0.guest', 'Mina Example')
+        ->assertJsonPath('stays.0.contact_phone', $input['contact_phone'])->assertJsonPath('stays.0.adults', 2)
+        ->assertJsonPath('stays.0.children', 1)->assertJsonPath('stays.0.booking_source', 'Expedia')
+        ->assertJsonPath('stays.0.last_payment_method', 'card');
+    $row = $this->getJson('/api/v1/reservations')->json('data.0');
+    expect(substr($row['arrival_time'], 0, 5))->toBe('18:30');
+    expect((int) $row['received_centimes'])->toBe(30000);
+    $this->getJson('/api/v1/collections?date=2026-05-10')->assertJsonPath('by_method.card', '300.00');
+    $this->travelTo(new DateTime('2026-05-12 12:00:00 UTC'));
+    $this->postJson("/api/v1/reservations/$id/check-in")->assertNoContent();
+    $this->postJson("/api/v1/reservations/$id/check-out")->assertNoContent();
+    $this->getJson("/api/v1/reservations/$id/invoice")->assertJsonPath('paid_mad', '300.00')
+        ->assertJsonPath('subtotal_mad', '750.15')->assertJsonPath('balance_mad', '487.66');
+});
+
+it('rolls back an invalid advance and records a full room payment once', function () {
+    $input = ['room_id' => $this->room, 'arrival' => '2026-05-12', 'departure' => '2026-05-13',
+        'guest_name' => 'New Arrival', 'booking_source' => 'Booking.com', 'payment_method' => 'transfer'];
+    $this->postJson('/api/v1/reservations', $input + ['payment_status' => 'partial', 'amount_mad' => '300.00'])->assertUnprocessable();
+    $this->assertDatabaseMissing('guests', ['name' => 'New Arrival']);
+    $this->assertDatabaseCount('folio_entries', 0);
+    $this->postJson('/api/v1/reservations', $input + ['payment_status' => 'paid'])->assertCreated();
+    $this->assertDatabaseCount('folio_entries', 1);
+    $this->getJson('/api/v1/collections?date=2026-05-10')->assertJsonPath('by_method.transfer', '250.05');
+});
+
 it('extends an occupied room at the booked rate up to the next arrival', function () {
     $this->postJson($this->stay.'/check-in')->assertNoContent();
     DB::table('room_types')->where('id', $this->type)->update(['rate_centimes' => 30000]);

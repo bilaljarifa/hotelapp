@@ -15,7 +15,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         if (app()->environment('local')) {
-            DB::table('hotels')->insertOrIgnore(['slug' => 'amande', 'name' => 'Hôtel Amande', 'city' => 'Marrakech']);
+            DB::table('hotels')->insertOrIgnore(['slug' => 'amande', 'name' => 'Town Hotel Kenitra', 'city' => 'Kenitra']);
             $hotel = DB::table('hotels')->where('slug', 'amande')->value('id');
             foreach ([
                 ['reception@example.test', 'Lina Amari', 'receptionist', 'HotelFlow-Demo-204'],

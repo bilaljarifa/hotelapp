@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import ConnectionStatus from './ConnectionStatus'
 import Reception from './Reception'
+import PublicBooking from './PublicBooking'
 import Wordmark, { hotelName } from './Wordmark'
 import { ArrowRight, BellRing, CircleHelp, Eye, EyeOff, MapPin } from 'lucide-react'
 import { changeSession, readProfile } from './session'
@@ -76,7 +77,7 @@ export function StaffAccess() {
     {error && <p className="floating-alert" role="alert">{error}</p>}
   </>
   return <div className="entry"><header className="entry-header"><Wordmark/>
-    <Link to="/status"><CircleHelp size={16}/>Connection status</Link></header>
+    <nav className="room-actions"><Link to="/book">Book a stay</Link><Link to="/status"><CircleHelp size={16}/>Connection status</Link></nav></header>
     <main className="login-layout">
     <div className="login-photo">
       <img src="/amande-blue-courtyard.jpg" alt="" />
@@ -119,6 +120,7 @@ export default function App() {
   return <BrowserRouter><Routes>
     {['/', '/login', '/reception'].map(path => <Route key={path} path={path} element={<StaffAccess />} />)}
     <Route path="/status" element={<ConnectionStatus />} />
+    <Route path="/book" element={<PublicBooking />} />
     <Route path="*" element={<main><h1>Page not found</h1><Link to="/">Back to Town Hotel Kenitra</Link></main>} />
   </Routes></BrowserRouter>
 }

@@ -42,7 +42,7 @@ class BookingService
     public function availability(int $hotel, string $arrival, string $departure)
     {
         return $this->availableRooms($hotel, $arrival, $departure)->join('room_types', 'room_types.id', '=', 'rooms.room_type_id')
-            ->orderBy('number')->get(['rooms.id', 'number', 'room_types.name as type', 'rate_centimes']);
+            ->orderBy('number')->get(['rooms.id', 'number', 'rooms.room_type_id', 'rooms.status', 'room_types.name as type', 'rate_centimes']);
     }
 
     public function calendar(int $hotel, CarbonImmutable $start): array
@@ -79,6 +79,7 @@ class BookingService
             $roomId = (clone $reservation)->firstOrFail(['room_id'])->room_id;
             $room = DB::table('rooms')->where(['id' => $roomId, 'hotel_id' => $hotel])->lockForUpdate()->firstOrFail();
             $stay = (clone $reservation)->lockForUpdate()->firstOrFail();
+            abort_if($stay->room_id != $roomId, 409, 'The guest changed rooms. Reopen this reservation.');
             abort_unless(in_array($stay->status, ['confirmed', 'checked_in'], true), 409, 'Only an active reservation can be extended.');
             if ($stay->departure === $departure) {
                 return;
@@ -95,9 +96,35 @@ class BookingService
         }, 3);
     }
 
-    public function book(int $hotel, int $guestId, int $roomId, string $arrival, string $departure): array
+    public function move(int $hotel, int $id, int $from, int $to, string $releasedStatus, int $staff): void
     {
-        return DB::transaction(function () use ($hotel, $guestId, $roomId, $arrival, $departure) {
+        DB::transaction(function () use ($hotel, $id, $from, $to, $releasedStatus, $staff) {
+            $rooms = DB::table('rooms')->where('hotel_id', $hotel);
+            $locked = (clone $rooms)->whereIn('id', [$from, $to])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            abort_unless($locked->has($to) && $locked->has($from), 404);
+            $reservation = DB::table('reservations')->where(['hotel_id' => $hotel, 'id' => $id]);
+            $stay = (clone $reservation)->lockForUpdate()->firstOrFail();
+            $today = now('Africa/Casablanca')->toDateString();
+            abort_unless($stay->status === 'checked_in' && $stay->room_id == $from && $stay->departure > $today,
+                409, 'Reopen the current in-house stay to change its room.');
+            abort_unless($locked[$from]->status === 'occupied' && $locked[$to]->status === 'available', 409, 'The destination must be clean and available.');
+            $rate = DB::table('room_types')->where('id', $locked[$to]->room_type_id)->lockForUpdate()->value('rate_centimes');
+            abort_if($rate != $stay->nightly_centimes, 409, 'Choose a room at the booked nightly rate.');
+            $conflict = $this->overlapping($hotel, $today, $stay->departure)->where('room_id', $to)->lockForUpdate()->first();
+            abort_if($conflict, 409, 'Another reservation holds this room during the stay.');
+            $key = DB::table('reservation_key_events')->where('reservation_id', $id)->orderByDesc('id')->lockForUpdate()->first();
+            abort_if($key?->state === 'issued', 409, 'Record the return of the old room key before moving the guest.');
+            (clone $rooms)->where('id', $from)->update(['status' => $releasedStatus, 'cleaner_id' => null, 'cleaning_started_at' => null]);
+            (clone $rooms)->where('id', $to)->update(['status' => 'occupied']);
+            $reservation->update(['room_id' => $to, 'updated_at' => now()]);
+            DB::table('room_moves')->insert(['reservation_id' => $id, 'from_room' => $from, 'to_room' => $to,
+                'staff_id' => $staff, 'moved_at' => now()]);
+        }, 3);
+    }
+
+    public function book(int $hotel, int $guestId, int $roomId, string $arrival, string $departure, array $details = []): array
+    {
+        return DB::transaction(function () use ($hotel, $guestId, $roomId, $arrival, $departure, $details) {
             $room = DB::table('rooms')->where('hotel_id', $hotel)->where('id', $roomId)->lockForUpdate()->first();
             abort_unless($room, 404);
             $guest = DB::table('guests')->where(['hotel_id' => $hotel, 'id' => $guestId])->lockForUpdate()->firstOrFail();
@@ -113,7 +140,7 @@ class BookingService
                 'hotel_id' => $hotel, 'guest_id' => $guestId, 'room_id' => $roomId,
                 'arrival' => $arrival, 'departure' => $departure, 'status' => 'confirmed',
                 'nightly_centimes' => $rate, 'total_centimes' => $total, 'created_at' => now(), 'updated_at' => now(),
-            ]);
+            ] + $details);
             return ['id' => $id, 'total_centimes' => $total, 'status' => 'confirmed'];
         }, 3);
     }

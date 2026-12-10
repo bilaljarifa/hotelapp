@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: HotelFlow API
+  title: Town Hotel Kenitra API
   version: 0.3.0
   description: All hotel records are scoped to the authenticated staff assignment. Browser writes use a Sanctum session and a URL-decoded CSRF cookie value in X-XSRF-TOKEN.
 servers:

@@ -18,6 +18,7 @@ class StayService
             $rooms = DB::table('rooms')->where(['hotel_id' => $hotel, 'id' => $roomId]);
             $room = (clone $rooms)->lockForUpdate()->firstOrFail();
             $stay = (clone $reservation)->lockForUpdate()->firstOrFail();
+            abort_if($stay->room_id != $roomId, 409, 'The guest changed rooms. Reopen this reservation.');
             if ($stay->status === $target) {
                 return;
             }
@@ -62,7 +63,7 @@ class StayService
             }
             abort_if($expectedStatus !== null && $room->status !== $expectedStatus, 409, 'The room status has changed. Refresh the list.');
             abort_if($room->status === 'occupied', 409, 'Check out the current stay before changing room readiness.');
-            $rooms->update(['status' => $status]);
+            $rooms->update(['status' => $status, 'cleaner_id' => null, 'cleaning_started_at' => null]);
         }, 3);
     }
 

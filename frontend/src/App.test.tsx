@@ -16,6 +16,30 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('lets a guest book directly from the public page and see the confirmed reference', async () => {
+  window.history.replaceState({}, '', '/book')
+  document.cookie = 'XSRF-TOKEN=test-token'
+  const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.startsWith('/api/v1/public/availability?')) return Response.json([{ id: 2, name: 'Double', nightly_centimes: 65000 }])
+    if (url === '/sanctum/csrf-cookie') return new Response(null, { status: 204 })
+    if (url === '/api/v1/public/bookings') {
+      expect(JSON.parse(String(options?.body))).toMatchObject({ room_type_id: 2, name: 'Guest Example', nightly_centimes: 65000 })
+      return Response.json({ id: 31, total_centimes: 65000 }, { status: 201 })
+    }
+    throw new Error('Unexpected request ' + url)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<App/>)
+  fireEvent.click(screen.getByRole('button', { name: 'Find rooms' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Select Double' }))
+  fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Guest Example' } })
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'guest@example.test' } })
+  fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '0600000000' } })
+  fireEvent.click(screen.getByRole('button', { name: /Confirm reservation/ }))
+  await screen.findByRole('heading', { name: 'Reservation confirmed' })
+  expect(screen.getByText('#31')).toBeTruthy()
+})
+
 it('shows a failed connection and can recover when reception retries', async () => {
   window.history.replaceState({}, '', '/status')
   const request = vi.fn()
@@ -161,6 +185,7 @@ it('checks in an arrival, checks out a departure, cleans the room and records pa
       case '/api/v1/reservations/12/check-out': status = 'checked_out'; roomStatus = 'cleaning_needed'; return done()
       case '/api/v1/rooms/8/status': roomStatus = JSON.parse(String(init?.body)).status; return done()
       case '/api/v1/reservations?status=confirmed&page=1': return Response.json({ data: [], last_page: 1 })
+      case '/api/v1/reservations?status=checked_in&page=1': return Response.json({ data: status === 'checked_in' ? [{ ...stay, status }] : [], last_page: 1 })
       case '/api/v1/reservations?status=checked_out&page=1': return Response.json({ data: [{ ...stay, status }], last_page: 1 })
       case '/api/v1/reservations/12/invoice': return Response.json({
         id: 21, invoice_number: 'HF-21', subtotal_mad: '450.00', tax_mad: '0.00', total_mad: '450.00',
@@ -175,11 +200,14 @@ it('checks in an arrival, checks out a departure, cleans the room and records pa
   vi.stubGlobal('fetch', request)
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Check in' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Current guests' }))
+  await screen.findByRole('button', { name: stay.guest })
   fireEvent.click(await screen.findByRole('button', { name: 'Check out' }))
+  await screen.findByText('No guests are currently checked in.')
+  fireEvent.click(await screen.findByRole('button', { name: 'Close' }))
   fireEvent.click(screen.getByRole('button', { name: 'Room board' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Mark clean' }))
   await screen.findByText('available', { selector: '.pill' })
-  fireEvent.click(screen.getByRole('button', { name: 'Reservations' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Past reservations' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Invoice / payment' }))
   fireEvent.change(await screen.findByLabelText('Payment method'), { target: { value: 'card' } })
@@ -367,7 +395,9 @@ it('books a multi-night stay from an open calendar cell and shows the saved gues
     if (url.includes('/availability?')) return Response.json([room])
     if (url.includes('/guests?')) return Response.json({ data: [{ id: 4, name: stay.guest }] })
     if (url.endsWith('/reservations') && init?.method === 'POST') {
-      expect(JSON.parse(String(init.body))).toEqual({ room_id: 2, guest_id: 4, arrival, departure })
+      expect(JSON.parse(String(init.body))).toMatchObject({ room_id: 2, guest_id: 4, arrival, departure,
+        contact_phone: '+212600000001', arrival_time: '18:30', adults: 2, children: 1,
+        booking_source: 'Expedia', payment_status: 'partial', payment_method: 'card', amount_mad: '300' })
       saved = true
       return Response.json({ id: stay.id }, { status: 201 })
     }
@@ -382,6 +412,14 @@ it('books a multi-night stay from an open calendar cell and shows the saved gues
   expect((screen.getByLabelText('Available room') as HTMLSelectElement).value).toBe('2')
   fireEvent.change(screen.getByLabelText('Departure'), { target: { value: departure } })
   fireEvent.change(screen.getByLabelText('Registered guest'), { target: { value: '4' } })
+  fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '+212600000001' } })
+  fireEvent.change(screen.getByLabelText('Expected arrival time'), { target: { value: '18:30' } })
+  fireEvent.change(screen.getByLabelText('Adults'), { target: { value: '2' } })
+  fireEvent.change(screen.getByLabelText('Children'), { target: { value: '1' } })
+  fireEvent.change(screen.getByLabelText('Booking source'), { target: { value: 'Expedia' } })
+  fireEvent.change(screen.getByLabelText('Room payment'), { target: { value: 'partial' } })
+  fireEvent.change(screen.getByLabelText('Payment method'), { target: { value: 'card' } })
+  fireEvent.change(screen.getByLabelText('Amount received (MAD)'), { target: { value: '300' } })
   await screen.findByRole('option', { name: /102/ })
   fireEvent.click(screen.getByRole('button', { name: 'Confirm reservation' }))
   const block = await screen.findByRole('button', { name: /Rima Atlas Confirmed/ })

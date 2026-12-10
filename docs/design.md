@@ -1,8 +1,8 @@
-# HotelFlow · Product and system design
+# Town Hotel Kenitra · Product and system design
 
 ## The first useful release
 
-A receptionist at the fictional Hôtel Amande opens the arrivals list, finds Lina Azur's two-night stay, checks her into room 204, adds breakfast and takes a partial payment. At checkout, the invoice shows exactly what remains due. Housekeeping sees room 204 enter the cleaning queue. A manager at the fictional Hôtel Safran can use the same room number without seeing any of Amande's guests or receipts.
+A receptionist at the fictional Town Hotel Kenitra opens the arrivals list, finds Lina Azur's two-night stay, checks her into room 204, adds breakfast and takes a partial payment. At checkout, the invoice shows exactly what remains due. Housekeeping sees room 204 enter the cleaning queue. A manager at the fictional Hôtel Safran can use the same room number without seeing any of Town Hotel Kenitra's guests or receipts.
 
 | Actor | MVP capability | How we will accept it |
 | --- | --- | --- |

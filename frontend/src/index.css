@@ -319,3 +319,7 @@ dialog::backdrop { background: rgb(8 28 60 / 60%); }
   .actions, .inline-field { flex-wrap: wrap; }
   .guest-list li { align-items: flex-start; }
 }
+.booking-public { max-width: 860px; display: grid; gap: 1.5rem; }
+.booking-public .property-banner { min-height: 230px; }
+.booking-public .property-caption h1 { color: white; }
+.guest-list > li:has(select) { flex-wrap: wrap; gap: .75rem; }

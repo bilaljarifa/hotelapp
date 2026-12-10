@@ -59,6 +59,10 @@ class TeamController extends Controller
             abort_unless($roles->contains($member->role_id), 403, 'Only reception and housekeeping assignments can be changed here.');
             $member->role_id = $roles[$input['role']];
             $member->save();
+            if ($input['role'] !== 'housekeeping') {
+                DB::table('rooms')->where(['hotel_id' => $hotel, 'cleaner_id' => $id])
+                    ->update(['cleaner_id' => null, 'cleaning_started_at' => null]);
+            }
         }, 3);
         return response()->noContent();
     }
